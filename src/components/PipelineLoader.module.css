@@ -1,0 +1,158 @@
+.wrapper {
+  min-height: calc(100vh - var(--navbar-height));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 18px;
+}
+
+.card {
+  width: 100%;
+  max-width: 560px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-elevated);
+  padding: 28px;
+  animation: scaleIn var(--duration-base) var(--ease-out);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--orbit-500);
+}
+
+.title {
+  margin-top: 6px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.subtitle {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.spinnerBox {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--info-bg);
+  color: var(--orbit-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.errorBox {
+  background: var(--missing-bg);
+  color: var(--missing-accent);
+}
+
+.stageList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stageItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-subtle);
+  color: var(--text-subtle);
+  font-size: 13px;
+  transition: all var(--duration-base) var(--ease-out);
+}
+
+.stageDone {
+  border-color: var(--confirmed-border);
+  background: var(--confirmed-bg);
+  color: var(--confirmed-text);
+}
+
+.stageCurrent {
+  border-color: var(--orbit-400);
+  background: var(--info-bg);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  transform: translateX(3px);
+}
+
+.stageError {
+  border-color: var(--missing-border);
+  background: var(--missing-bg);
+  color: var(--missing-text);
+}
+
+.stageDot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.stageCode {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.stageLabel {
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.progressSection {
+  margin-top: 22px;
+}
+
+.footerNote {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.errorActions {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 540px) {
+  .card {
+    padding: 20px;
+  }
+  .title {
+    font-size: 19px;
+  }
+}
