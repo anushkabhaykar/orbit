@@ -1,0 +1,480 @@
+/* Shared CSS Module for ORBIT Reusable UI Primitives */
+
+/* ---------- Button ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  border: 1px solid transparent;
+  transition: background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    transform var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.btnSm {
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.btnMd {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+.btnLg {
+  padding: 11px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+.btnIcon {
+  padding: 7px;
+  width: 34px;
+  height: 34px;
+}
+
+.btnPrimary {
+  background: var(--orbit-500);
+  color: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: var(--orbit-600);
+}
+
+.btnInk {
+  background: var(--text-primary);
+  color: var(--text-inverse);
+}
+
+.btnInk:hover:not(:disabled) {
+  background: var(--orbit-500);
+  color: #fff;
+}
+
+.btnSecondary {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+.btnSecondary:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btnGhost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.btnGhost:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.btnDanger {
+  background: var(--missing-bg);
+  color: var(--missing-text);
+  border-color: var(--missing-border);
+}
+
+.btnDanger:hover:not(:disabled) {
+  background: var(--missing-accent);
+  color: #fff;
+  border-color: var(--missing-accent);
+}
+
+/* ---------- Badge ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.badgeMono {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.badgeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.toneNeutral {
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  border-color: var(--border-default);
+}
+
+.toneOrbit {
+  background: var(--info-bg);
+  color: var(--info-text);
+  border-color: var(--info-border);
+}
+
+.toneConfirmed {
+  background: var(--confirmed-bg);
+  color: var(--confirmed-text);
+  border-color: var(--confirmed-border);
+}
+
+.toneUnclear {
+  background: var(--unclear-bg);
+  color: var(--unclear-text);
+  border-color: var(--unclear-border);
+}
+
+.toneMissing {
+  background: var(--missing-bg);
+  color: var(--missing-text);
+  border-color: var(--missing-border);
+}
+
+/* ---------- Card ---------- */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
+}
+
+.cardElevated {
+  box-shadow: var(--shadow-elevated);
+}
+
+.cardInteractive:hover {
+  border-color: var(--orbit-300);
+  box-shadow: var(--shadow-elevated);
+  transform: translateY(-1px);
+}
+
+.padNone { padding: 0; }
+.padSm { padding: 12px; }
+.padMd { padding: 18px; }
+.padLg { padding: 24px; }
+
+/* ---------- Progress Bar ---------- */
+.progressWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.progressMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.progressLabel {
+  font-weight: 500;
+}
+
+.progressValue {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.progressTrack {
+  width: 100%;
+  background: var(--bg-inset);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.trackSm { height: 5px; }
+.trackMd { height: 8px; }
+.trackLg { height: 11px; }
+
+.progressFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 420ms var(--ease-out);
+}
+
+.fillOrbit { background: var(--orbit-500); }
+.fillConfirmed { background: var(--confirmed-accent); }
+.fillUnclear { background: var(--unclear-accent); }
+.fillMissing { background: var(--missing-accent); }
+
+/* ---------- Confidence Meter ---------- */
+.confWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.confBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.confBar {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--border-default);
+  transition: background-color var(--duration-fast) ease;
+}
+
+.confBar:nth-child(1) { height: 4px; }
+.confBar:nth-child(2) { height: 7px; }
+.confBar:nth-child(3) { height: 10px; }
+.confBar:nth-child(4) { height: 12px; }
+
+.confText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ---------- Validation Banner ---------- */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  font-size: 13px;
+  animation: fadeUp var(--duration-base) var(--ease-out);
+}
+
+.bannerLeft {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bannerIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.bannerTitle {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.bannerMsg {
+  font-size: 12.5px;
+  line-height: 1.45;
+  opacity: 0.92;
+}
+
+.bannerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bannerDismiss {
+  background: transparent;
+  border: none;
+  color: currentColor;
+  opacity: 0.65;
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+}
+
+.bannerDismiss:hover {
+  opacity: 1;
+}
+
+/* ---------- Empty State ---------- */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 24px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface-subtle);
+}
+
+.emptyIcon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--info-bg);
+  color: var(--orbit-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.emptyTitle {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.emptyDesc {
+  margin-top: 6px;
+  max-width: 380px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.emptyAction {
+  margin-top: 18px;
+}
+
+/* ---------- Skeleton Loader ---------- */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-inset) 0%,
+    var(--bg-surface-hover) 50%,
+    var(--bg-inset) 100%
+  );
+  background-size: 1200px 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-md);
+}
+
+.skeletonGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.skeletonCard {
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- Modal ---------- */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fadeIn var(--duration-fast) ease;
+}
+
+.modalDialog {
+  width: 100%;
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+  animation: scaleIn var(--duration-base) var(--ease-out);
+}
+
+.modalSm { max-width: 440px; }
+.modalMd { max-width: 580px; }
+.modalLg { max-width: 780px; }
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.modalTitle {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.modalSubtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.modalBody {
+  padding: 20px 22px;
+  overflow-y: auto;
+}
+
+/* ---------- Error Boundary ---------- */
+.errorPage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg-page);
+}
+
+.errorCard {
+  max-width: 480px;
+  width: 100%;
+  padding: 36px 28px;
+  text-align: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-elevated);
+}
