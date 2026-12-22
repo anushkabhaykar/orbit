@@ -1,0 +1,622 @@
+[
+  {
+    "id": "brief-modern-website",
+    "title": "Consulting Studio Business Website",
+    "channel": "WhatsApp",
+    "engineMode": "rule-based",
+    "clarityScore": 23,
+    "createdAt": "2026-12-20T09:15:00.000Z",
+    "updatedAt": "2026-12-20T09:15:00.000Z",
+    "rawText": "Hi! We need to build a modern website quickly for our consulting studio. Something clean, professional, and mobile-friendly with a contact form, etc. Let us know what it costs.",
+    "summary": "A consulting studio requested a quick, modern, mobile-friendly website with a contact form. Most delivery-critical details — page count, content ownership, budget, deadline, hosting, revisions, and acceptance criteria — remain unstated and must be clarified before issuing a binding quote.",
+    "vagueTerms": [
+      {
+        "phrase": "modern website",
+        "reason": "Subjective aesthetic label with no visual references or brand system attached.",
+        "suggestion": "Ask for 2–3 reference URLs and brand guidelines."
+      },
+      {
+        "phrase": "quickly",
+        "reason": "Unbounded urgency with no calendar target or launch event.",
+        "suggestion": "Confirm a concrete target launch date."
+      },
+      {
+        "phrase": "clean, professional",
+        "reason": "Broad design adjectives open to conflicting interpretation.",
+        "suggestion": "Align on layout density, typography tone, and mood board."
+      },
+      {
+        "phrase": "etc.",
+        "reason": "Open-ended scope tail that hides additional unpriced features.",
+        "suggestion": "List every required page and interactive feature explicitly."
+      }
+    ],
+    "dimensions": [
+      {
+        "id": "dim-channel",
+        "name": "Channel",
+        "status": "confirmed",
+        "confidence": 98,
+        "extractedValue": "WhatsApp message intake",
+        "quote": "Hi! We need to build a modern website quickly for our consulting studio.",
+        "reasoning": "Request originated via WhatsApp; confirm whether formal approvals should move to email."
+      },
+      {
+        "id": "dim-pages",
+        "name": "Pages / Screens",
+        "status": "missing",
+        "confidence": 12,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "No sitemap or page count (e.g., Home, Services, About, Case Studies, Contact) was specified."
+      },
+      {
+        "id": "dim-features",
+        "name": "Required Features",
+        "status": "unclear",
+        "confidence": 52,
+        "extractedValue": "Contact form (plus unstated 'etc.')",
+        "quote": "with a contact form, etc.",
+        "reasoning": "Contact form is explicit, but 'etc.' leaves room for booking calendars, blogs, or CRM sync."
+      },
+      {
+        "id": "dim-design",
+        "name": "Design Expectations",
+        "status": "unclear",
+        "confidence": 44,
+        "extractedValue": "Modern, clean, professional, mobile-friendly",
+        "quote": "Something clean, professional, and mobile-friendly",
+        "reasoning": "Intent is clear, yet no Figma files, logo, color palette, or reference sites are provided."
+      },
+      {
+        "id": "dim-content",
+        "name": "Content Provider",
+        "status": "missing",
+        "confidence": 10,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "Unclear whether the consulting studio supplies copy, headshots, and case studies."
+      },
+      {
+        "id": "dim-budget",
+        "name": "Budget Range",
+        "status": "missing",
+        "confidence": 8,
+        "extractedValue": "To Be Confirmed",
+        "quote": "Let us know what it costs.",
+        "reasoning": "Client asked for pricing without sharing a target budget bracket."
+      },
+      {
+        "id": "dim-deadline",
+        "name": "Deadline",
+        "status": "unclear",
+        "confidence": 28,
+        "extractedValue": "Quickly (no exact date)",
+        "quote": "build a modern website quickly",
+        "reasoning": "'Quickly' could mean 1 week or 6 weeks; must anchor to a calendar milestone."
+      },
+      {
+        "id": "dim-hosting",
+        "name": "Hosting & Domain",
+        "status": "missing",
+        "confidence": 10,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "Domain ownership, DNS access, SSL, and hosting platform are not mentioned."
+      },
+      {
+        "id": "dim-revisions",
+        "name": "Revisions",
+        "status": "missing",
+        "confidence": 5,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "Number of included design and content revision rounds is unstated."
+      },
+      {
+        "id": "dim-acceptance",
+        "name": "Acceptance Criteria",
+        "status": "missing",
+        "confidence": 8,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "No browser matrix, performance target, SEO checklist, or sign-off process defined."
+      }
+    ],
+    "briefSections": [
+      {
+        "id": "sec-overview",
+        "title": "Project Overview",
+        "content": "Design and build a **modern, mobile-friendly business website** for the client's consulting studio, anchored by a lead-capture contact form. Scope must be frozen after clarifying the exact sitemap and timeline."
+      },
+      {
+        "id": "sec-scope",
+        "title": "Confirmed Scope & Features",
+        "content": "- Responsive website layout (desktop, tablet, mobile)\n- Lead-capture contact form\n- Visual direction: clean, professional, modern aesthetic\n\n> Pending clarification: exact page count and what \"etc.\" includes."
+      },
+      {
+        "id": "sec-assumptions",
+        "title": "Zero-Assumption Open Items",
+        "content": "- **Pages / Sitemap:** To Be Confirmed\n- **Content & Copywriting:** To Be Confirmed\n- **Budget Bracket:** To Be Confirmed\n- **Target Launch Date:** To Be Confirmed\n- **Hosting & Domain:** To Be Confirmed\n- **Revision Rounds & QA Sign-Off:** To Be Confirmed"
+      },
+      {
+        "id": "sec-next",
+        "title": "Recommended Next Steps",
+        "content": "1. Send the **P0 Critical Blockers** from the Questions tab to the client.\n2. Freeze the sitemap and list all integrations replacing \"etc.\".\n3. Issue a fixed-scope quote with 2 structured revision rounds and clear acceptance criteria."
+      }
+    ],
+    "deliverables": [
+      {
+        "id": "del-1",
+        "title": "Confirm final sitemap and exact page list",
+        "category": "Discovery",
+        "owner": "Client + PM",
+        "done": false,
+        "sourceQuote": ""
+      },
+      {
+        "id": "del-2",
+        "title": "Gather brand assets, logo files, and 2–3 reference sites",
+        "category": "Design",
+        "owner": "Client",
+        "done": false,
+        "sourceQuote": "Something clean, professional, and mobile-friendly"
+      },
+      {
+        "id": "del-3",
+        "title": "Create responsive wireframes for desktop and mobile",
+        "category": "Design",
+        "owner": "Design Team",
+        "done": false,
+        "sourceQuote": "mobile-friendly"
+      },
+      {
+        "id": "del-4",
+        "title": "Implement contact form with validation & spam protection",
+        "category": "Development",
+        "owner": "Engineering",
+        "done": false,
+        "sourceQuote": "with a contact form, etc."
+      },
+      {
+        "id": "del-5",
+        "title": "Confirm email recipient / CRM destination for form submissions",
+        "category": "Integration",
+        "owner": "Client",
+        "done": false,
+        "sourceQuote": "contact form"
+      },
+      {
+        "id": "del-6",
+        "title": "Verify hosting setup, domain DNS, and SSL certificate",
+        "category": "Launch",
+        "owner": "Engineering",
+        "done": false,
+        "sourceQuote": ""
+      },
+      {
+        "id": "del-7",
+        "title": "Complete cross-device QA and client sign-off",
+        "category": "QA",
+        "owner": "QA + Client",
+        "done": false,
+        "sourceQuote": ""
+      }
+    ],
+    "questions": [
+      {
+        "id": "q-mw-1",
+        "priority": "high",
+        "dimension": "Pages / Screens",
+        "text": "Which exact pages do you need at launch (e.g., Home, Services, About, Case Studies, Blog, Contact)?",
+        "whyItMatters": "Page count drives design, copy, and development effort more than any other factor.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-2",
+        "priority": "high",
+        "dimension": "Required Features",
+        "text": "Beyond the contact form, what else should be included under \"etc.\" (e.g., booking calendar, newsletter, analytics, CMS)?",
+        "whyItMatters": "Eliminates hidden scope creep before pricing is finalized.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-3",
+        "priority": "high",
+        "dimension": "Budget Range",
+        "text": "Do you have a target budget range in mind so we can propose the right level of customization?",
+        "whyItMatters": "Prevents over- or under-engineering the proposal.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-4",
+        "priority": "high",
+        "dimension": "Deadline",
+        "text": "What exact calendar date defines \"quickly\" for your launch, and is it tied to an event or campaign?",
+        "whyItMatters": "Sets sprint planning and determines whether rush capacity is required.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-5",
+        "priority": "medium",
+        "dimension": "Content Provider",
+        "text": "Will your team supply the final text copy, team photos, and logo files, or should we quote content creation?",
+        "whyItMatters": "Missing copy is the #1 cause of website launch delays.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-6",
+        "priority": "medium",
+        "dimension": "Design Expectations",
+        "text": "Could you share 2–3 consulting websites whose look and feel you admire?",
+        "whyItMatters": "Turns \"modern, clean, professional\" into concrete visual alignment.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-7",
+        "priority": "low",
+        "dimension": "Hosting & Domain",
+        "text": "Do you already own a domain and hosting provider, or should we recommend and configure them?",
+        "whyItMatters": "Clarifies launch ownership and recurring billing.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-mw-8",
+        "priority": "low",
+        "dimension": "Revisions",
+        "text": "Are 2 rounds of consolidated feedback per design phase comfortable for your review process?",
+        "whyItMatters": "Protects the timeline from endless incremental edits.",
+        "answer": "",
+        "status": "open"
+      }
+    ],
+    "pipelineTrace": [
+      { "step": "01 Input Capture", "status": "ok", "detail": "Captured 174 characters from WhatsApp channel." },
+      { "step": "02 Requirement Extraction", "status": "ok", "detail": "Evaluated all 10 ORBIT dimensions against source text." },
+      { "step": "03 Ambiguity Scan", "status": "adjusted", "detail": "Flagged 4 vague phrases: modern website, quickly, clean/professional, etc." },
+      { "step": "04 Quote Verification", "status": "ok", "detail": "All extracted quotes verified verbatim against rawText." },
+      { "step": "05 Brief Synthesis", "status": "ok", "detail": "Generated 4 brief sections, 7 checklist items, and 8 prioritized questions." }
+    ]
+  },
+  {
+    "id": "brief-restaurant-app",
+    "title": "SpiceRoute Ordering Platform",
+    "channel": "Email",
+    "engineMode": "rule-based",
+    "clarityScore": 50,
+    "createdAt": "2026-12-19T14:30:00.000Z",
+    "updatedAt": "2026-12-20T11:00:00.000Z",
+    "rawText": "Subject: Online ordering system for our 2 outlets\n\nHi team,\nWe want a web app for online food ordering and table booking for our restaurant. Customers should be able to browse the menu, add items to cart, pay via UPI/Razorpay, and get WhatsApp order alerts. We already have the menu photos and brand logo ready and we'll provide all text copy.\n\nPlease include an admin dashboard where our manager can update menu prices and daily specials. Budget is around ₹2,00,000 and we'd ideally love to launch within 6 weeks so it's ready for the festive rush. Let's keep the design attractive and user-friendly.",
+    "summary": "A 2-outlet restaurant requires a web app for online food ordering, table booking, UPI/Razorpay payments, WhatsApp alerts, and a manager admin dashboard. Budget (~₹2,00,000), content ownership, and target window (6 weeks) are stated, while hosting, revisions, multi-outlet routing, and acceptance criteria remain open.",
+    "vagueTerms": [
+      {
+        "phrase": "attractive and user-friendly",
+        "reason": "Subjective UI descriptor without visual references or accessibility bar.",
+        "suggestion": "Share 2–3 food-ordering references and confirm mobile-first priority."
+      },
+      {
+        "phrase": "around ₹2,00,000",
+        "reason": "Approximate budget ceiling; clarify whether payment/WhatsApp API fees are excluded.",
+        "suggestion": "Separate development fee from third-party recurring SaaS charges."
+      },
+      {
+        "phrase": "ideally love to launch within 6 weeks",
+        "reason": "Soft target date tied to the festive rush.",
+        "suggestion": "Confirm a hard go-live date and phased MVP cut-off."
+      }
+    ],
+    "dimensions": [
+      {
+        "id": "dim-channel",
+        "name": "Channel",
+        "status": "confirmed",
+        "confidence": 99,
+        "extractedValue": "Email brief",
+        "quote": "Subject: Online ordering system for our 2 outlets",
+        "reasoning": "Structured email with clear subject and stakeholder context."
+      },
+      {
+        "id": "dim-pages",
+        "name": "Pages / Screens",
+        "status": "unclear",
+        "confidence": 65,
+        "extractedValue": "Menu, Cart/Checkout, Table Booking, Admin Dashboard (2 outlets)",
+        "quote": "browse the menu, add items to cart, pay via UPI/Razorpay",
+        "reasoning": "Core flows are named, though outlet selector, order tracking, and policies pages are implied."
+      },
+      {
+        "id": "dim-features",
+        "name": "Required Features",
+        "status": "confirmed",
+        "confidence": 92,
+        "extractedValue": "Online ordering, cart, table booking, UPI/Razorpay, WhatsApp alerts, admin menu/specials editor",
+        "quote": "online food ordering and table booking",
+        "reasoning": "Rich explicit feature set including manager self-service controls."
+      },
+      {
+        "id": "dim-design",
+        "name": "Design Expectations",
+        "status": "unclear",
+        "confidence": 48,
+        "extractedValue": "Attractive and user-friendly (logo ready)",
+        "quote": "keep the design attractive and user-friendly",
+        "reasoning": "Brand logo exists, but typography, color system, and reference apps are unstated."
+      },
+      {
+        "id": "dim-content",
+        "name": "Content Provider",
+        "status": "confirmed",
+        "confidence": 96,
+        "extractedValue": "Client provides menu photos, logo, and all text copy",
+        "quote": "We already have the menu photos and brand logo ready and we'll provide all text copy.",
+        "reasoning": "Clear client content ownership lowers delivery risk."
+      },
+      {
+        "id": "dim-budget",
+        "name": "Budget Range",
+        "status": "confirmed",
+        "confidence": 85,
+        "extractedValue": "Around ₹2,00,000",
+        "quote": "Budget is around ₹2,00,000",
+        "reasoning": "Clear approximate anchor; confirm GST and third-party API fees."
+      },
+      {
+        "id": "dim-deadline",
+        "name": "Deadline",
+        "status": "unclear",
+        "confidence": 72,
+        "extractedValue": "Target ~6 weeks (before festive rush)",
+        "quote": "ideally love to launch within 6 weeks so it's ready for the festive rush",
+        "reasoning": "Relative window needs exact calendar dates for milestone approvals."
+      },
+      {
+        "id": "dim-hosting",
+        "name": "Hosting & Domain",
+        "status": "missing",
+        "confidence": 10,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "No mention of existing domain, cloud provider, or database hosting."
+      },
+      {
+        "id": "dim-revisions",
+        "name": "Revisions",
+        "status": "missing",
+        "confidence": 6,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "Design and UAT revision rounds are unstated."
+      },
+      {
+        "id": "dim-acceptance",
+        "name": "Acceptance Criteria",
+        "status": "missing",
+        "confidence": 12,
+        "extractedValue": "To Be Confirmed",
+        "quote": "",
+        "reasoning": "No explicit test payment criteria, mobile load budget, or staff training sign-off."
+      }
+    ],
+    "briefSections": [
+      {
+        "id": "sec-overview",
+        "title": "Project Overview",
+        "content": "Build the **SpiceRoute Ordering Platform**, a multi-outlet (2 locations) web application enabling customers to browse menus, place online food orders, book tables, pay via **UPI / Razorpay**, and receive **WhatsApp order alerts**, backed by a manager **Admin Dashboard**."
+      },
+      {
+        "id": "sec-features",
+        "title": "Core Functional Scope",
+        "content": "- Outlet-aware menu browsing with photos and pricing\n- Shopping cart & checkout with UPI / Razorpay integration\n- Table booking flow\n- Automated WhatsApp order confirmation alerts\n- Manager Admin Dashboard to update menu prices and daily specials"
+      },
+      {
+        "id": "sec-timeline",
+        "title": "Budget & Timeline",
+        "content": "- **Budget Anchor:** Around **₹2,00,000** (confirm whether GST & WhatsApp BSP fees are separate)\n- **Target Window:** **6 weeks** prior to the festive rush\n- **Content Readiness:** Client supplies menu photos, brand logo, and all text copy"
+      },
+      {
+        "id": "sec-open",
+        "title": "Open Risks & Confirmations",
+        "content": "- Delivery vs. pickup fulfillment rules & delivery radius\n- Multi-outlet kitchen notification routing\n- Hosting provider, domain DNS, and Razorpay KYC timeline\n- Revision rounds & acceptance criteria"
+      }
+    ],
+    "deliverables": [
+      { "id": "sr-1", "title": "Menu catalog UI with categories and daily specials badge", "category": "Frontend", "owner": "Engineering", "done": true, "sourceQuote": "browse the menu" },
+      { "id": "sr-2", "title": "Shopping cart and outlet-aware checkout flow", "category": "Frontend", "owner": "Engineering", "done": true, "sourceQuote": "add items to cart" },
+      { "id": "sr-3", "title": "Razorpay & UPI payment gateway integration (sandbox + live)", "category": "Integration", "owner": "Engineering", "done": false, "sourceQuote": "pay via UPI/Razorpay" },
+      { "id": "sr-4", "title": "Table reservation calendar & slot availability", "category": "Backend", "owner": "Engineering", "done": false, "sourceQuote": "table booking" },
+      { "id": "sr-5", "title": "WhatsApp Business API order alert templates", "category": "Integration", "owner": "Engineering + Client", "done": false, "sourceQuote": "get WhatsApp order alerts" },
+      { "id": "sr-6", "title": "Admin dashboard for prices, stock toggles & daily specials", "category": "Admin", "owner": "Engineering", "done": false, "sourceQuote": "update menu prices and daily specials" },
+      { "id": "sr-7", "title": "Upload final menu photos, logo & verified copy", "category": "Content", "owner": "Client", "done": false, "sourceQuote": "menu photos and brand logo ready" },
+      { "id": "sr-8", "title": "End-to-end payment QA & festive load testing", "category": "QA", "owner": "QA + Client", "done": false, "sourceQuote": "ready for the festive rush" }
+    ],
+    "questions": [
+      {
+        "id": "q-sr-1",
+        "priority": "high",
+        "dimension": "Required Features",
+        "text": "Should online ordering support home delivery, self-pickup, or both — and do the 2 outlets have separate menus or delivery zones?",
+        "whyItMatters": "Directly affects checkout fees, address capture, and outlet routing logic.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-sr-2",
+        "priority": "high",
+        "dimension": "Required Features",
+        "text": "Do you already have approved Razorpay merchant KYC and a WhatsApp Business API account?",
+        "whyItMatters": "External approvals can take 5–14 days and risk the 6-week festive deadline.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-sr-3",
+        "priority": "medium",
+        "dimension": "Budget Range",
+        "text": "Does the ₹2,00,000 budget cover development only, with hosting, domain, GST, and WhatsApp message fees billed separately?",
+        "whyItMatters": "Ensures clean commercial expectations with no surprise invoices.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-sr-4",
+        "priority": "medium",
+        "dimension": "Deadline",
+        "text": "What is the exact festive launch date so we can lock UAT and freeze features 1 week prior?",
+        "whyItMatters": "Protects launch stability under peak traffic.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-sr-5",
+        "priority": "low",
+        "dimension": "Hosting & Domain",
+        "text": "Do you already own the restaurant domain and cloud hosting account?",
+        "whyItMatters": "Needed for deployment, SSL, and payment webhook URLs.",
+        "answer": "",
+        "status": "open"
+      },
+      {
+        "id": "q-sr-6",
+        "priority": "low",
+        "dimension": "Acceptance Criteria",
+        "text": "Would you like staff handover training and a recorded admin walkthrough included in sign-off?",
+        "whyItMatters": "Guarantees managers can update prices smoothly on day one.",
+        "answer": "",
+        "status": "open"
+      }
+    ],
+    "pipelineTrace": [
+      { "step": "01 Input Capture", "status": "ok", "detail": "Captured 548 characters from Email channel." },
+      { "step": "02 Requirement Extraction", "status": "ok", "detail": "4 dimensions confirmed, 3 unclear, 3 missing." },
+      { "step": "03 Ambiguity Scan", "status": "adjusted", "detail": "Flagged 3 soft constraints around design, budget scope, and timeline." },
+      { "step": "04 Quote Verification", "status": "ok", "detail": "All quotes matched verbatim." },
+      { "step": "05 Brief Synthesis", "status": "ok", "detail": "Synthesized 8 deliverables and 6 client questions." }
+    ]
+  },
+  {
+    "id": "brief-saas-dashboard",
+    "title": "PulseMetrics Dashboard Redesign",
+    "channel": "Slack",
+    "engineMode": "rule-based",
+    "clarityScore": 54,
+    "createdAt": "2026-12-18T17:10:00.000Z",
+    "updatedAt": "2026-12-18T17:10:00.000Z",
+    "rawText": "Hey! Can we redesign our analytics dashboard ASAP? Right now it feels dated. We want something sleek, scalable, and lightning fast — kinda like Notion meets Linear. Needs 6 core screens (Overview, Reports, Team Roles, Billing, Integrations, Settings), Google login, and CSV/PDF export. Our Figma design system exists already. Hosted on Vercel, need it bug-free and SEO-friendly.",
+    "summary": "Redesign of the PulseMetrics analytics dashboard across 6 explicit screens with Google auth, CSV/PDF export, an existing Figma design system, and Vercel hosting. Budget, exact deadline, backend API ownership, and concrete performance/QA criteria still need confirmation.",
+    "vagueTerms": [
+      {
+        "phrase": "ASAP",
+        "reason": "Urgency without a target milestone or sprint window.",
+        "suggestion": "Agree on a phased release date (e.g., Core Overview first)."
+      },
+      {
+        "phrase": "sleek, scalable, and lightning fast",
+        "reason": "Aspirational qualities without measurable SLAs.",
+        "suggestion": "Define target Web Vitals (e.g., LCP < 2.0s) and max rows/data volume."
+      },
+      {
+        "phrase": "kinda like Notion meets Linear",
+        "reason": "Dual product analogy can mean conflicting information density.",
+        "suggestion": "Pick specific interaction patterns to borrow (keyboard shortcuts, sidebar, density)."
+      },
+      {
+        "phrase": "bug-free",
+        "reason": "Zero-defect absolutes are unverifiable without a defined test matrix.",
+        "suggestion": "Define severity-1 zero-blocker QA gate and supported browsers."
+      }
+    ],
+    "dimensions": [
+      { "id": "dim-channel", "name": "Channel", "status": "confirmed", "confidence": 97, "extractedValue": "Slack message", "quote": "Hey! Can we redesign our analytics dashboard ASAP?", "reasoning": "Informal Slack ping requiring formal brief confirmation." },
+      { "id": "dim-pages", "name": "Pages / Screens", "status": "confirmed", "confidence": 96, "extractedValue": "6 screens: Overview, Reports, Team Roles, Billing, Integrations, Settings", "quote": "Needs 6 core screens (Overview, Reports, Team Roles, Billing, Integrations, Settings)", "reasoning": "Exact screen inventory clearly enumerated." },
+      { "id": "dim-features", "name": "Required Features", "status": "confirmed", "confidence": 90, "extractedValue": "Google login, CSV export, PDF export, RBAC team roles", "quote": "Google login, and CSV/PDF export", "reasoning": "Key functional capabilities stated clearly." },
+      { "id": "dim-design", "name": "Design Expectations", "status": "unclear", "confidence": 68, "extractedValue": "Existing Figma design system; Notion meets Linear style", "quote": "Our Figma design system exists already.", "reasoning": "Design system helps speed, but visual tone analogy still needs screen-level sign-off." },
+      { "id": "dim-content", "name": "Content Provider", "status": "unclear", "confidence": 55, "extractedValue": "Figma system exists; UI copy & sample data unstated", "quote": "Our Figma design system exists already.", "reasoning": "Unclear whether empty states, tooltips, and docs copy are ready." },
+      { "id": "dim-budget", "name": "Budget Range", "status": "missing", "confidence": 8, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "No budget or retainer figure provided." },
+      { "id": "dim-deadline", "name": "Deadline", "status": "unclear", "confidence": 24, "extractedValue": "ASAP (no calendar date)", "quote": "redesign our analytics dashboard ASAP", "reasoning": "Needs concrete target sprint or launch date." },
+      { "id": "dim-hosting", "name": "Hosting & Domain", "status": "confirmed", "confidence": 94, "extractedValue": "Vercel", "quote": "Hosted on Vercel", "reasoning": "Explicit hosting target confirmed." },
+      { "id": "dim-revisions", "name": "Revisions", "status": "missing", "confidence": 5, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Iteration cycles per screen are not stated." },
+      { "id": "dim-acceptance", "name": "Acceptance Criteria", "status": "unclear", "confidence": 40, "extractedValue": "Bug-free, lightning fast, SEO-friendly", "quote": "need it bug-free and SEO-friendly", "reasoning": "Aspirational goals lack measurable acceptance metrics." }
+    ],
+    "briefSections": [
+      { "id": "pm-overview", "title": "Project Overview", "content": "Redesign **PulseMetrics** using the existing **Figma design system** with a refined, high-density aesthetic inspired by **Notion and Linear**, hosted on **Vercel**." },
+      { "id": "pm-screens", "title": "6 Core Screens", "content": "1. Overview\n2. Reports\n3. Team Roles\n4. Billing\n5. Integrations\n6. Settings" },
+      { "id": "pm-tech", "title": "Capabilities & Hosting", "content": "- Google OAuth login\n- CSV & PDF report exports\n- Deployed on **Vercel**\n- Target measurable Core Web Vitals instead of subjective \"lightning fast\"" }
+    ],
+    "deliverables": [
+      { "id": "pm-d1", "title": "Audit existing Figma design system & tokens", "category": "Design", "owner": "Design Team", "done": true, "sourceQuote": "Figma design system exists already" },
+      { "id": "pm-d2", "title": "Redesign Overview & Reports screens", "category": "Design", "owner": "Design Team", "done": false, "sourceQuote": "6 core screens" },
+      { "id": "pm-d3", "title": "Redesign Team Roles, Billing, Integrations & Settings", "category": "Design", "owner": "Design Team", "done": false, "sourceQuote": "Team Roles, Billing, Integrations, Settings" },
+      { "id": "pm-d4", "title": "Implement Google OAuth authentication flow", "category": "Engineering", "owner": "Engineering", "done": false, "sourceQuote": "Google login" },
+      { "id": "pm-d5", "title": "Build CSV and PDF export pipelines", "category": "Engineering", "owner": "Engineering", "done": false, "sourceQuote": "CSV/PDF export" },
+      { "id": "pm-d6", "title": "Deploy preview & production builds on Vercel", "category": "Launch", "owner": "Engineering", "done": false, "sourceQuote": "Hosted on Vercel" }
+    ],
+    "questions": [
+      { "id": "q-pm-1", "priority": "high", "dimension": "Budget Range", "text": "What is the approved budget or sprint allocation for redesigning all 6 screens?", "whyItMatters": "Determines scope depth across frontend polish vs. backend changes.", "answer": "", "status": "open" },
+      { "id": "q-pm-2", "priority": "high", "dimension": "Deadline", "text": "What exact date is needed for \"ASAP\" — and can we ship Overview + Reports first?", "whyItMatters": "Enables phased value delivery without compressing QA.", "answer": "", "status": "open" },
+      { "id": "q-pm-3", "priority": "medium", "dimension": "Acceptance Criteria", "text": "Since dashboards sit behind Google login, is SEO needed only on public marketing/auth pages, and what Lighthouse/LCP score defines \"lightning fast\"?", "whyItMatters": "Translates buzzwords into testable release criteria.", "answer": "", "status": "open" },
+      { "id": "q-pm-4", "priority": "medium", "dimension": "Required Features", "text": "Are backend APIs for Team Roles, Billing, and Integrations already live, or are they part of this redesign?", "whyItMatters": "Backend work significantly changes timeline and staffing.", "answer": "", "status": "open" }
+    ],
+    "pipelineTrace": [
+      { "step": "01 Input Capture", "status": "ok", "detail": "Captured 380 characters from Slack channel." },
+      { "step": "02 Requirement Extraction", "status": "ok", "detail": "4 dimensions confirmed, 4 unclear, 2 missing." },
+      { "step": "03 Ambiguity Scan", "status": "adjusted", "detail": "Flagged 4 buzzwords including ASAP and bug-free." },
+      { "step": "04 Quote Verification", "status": "ok", "detail": "Verified 100% of quotes against source message." },
+      { "step": "05 Brief Synthesis", "status": "ok", "detail": "Built 6-screen plan and 4 targeted questions." }
+    ]
+  },
+  {
+    "id": "brief-ecommerce-store",
+    "title": "Aurelia Home Storefront",
+    "channel": "Teams",
+    "engineMode": "rule-based",
+    "clarityScore": 86,
+    "createdAt": "2026-12-17T11:20:00.000Z",
+    "updatedAt": "2026-12-17T11:20:00.000Z",
+    "rawText": "We need an e-commerce store on Shopify with 5 core pages: Home, Shop, Product Detail, About, and Contact. Key features include search & filters, wishlist, discount coupons, Stripe checkout, and newsletter signup. Client will provide product photography and copy by June 10. Approved budget: $4,500–$6,000. Target launch date is July 20, 2027. Includes 2 rounds of revisions and QA tested on Chrome, Safari, and mobile iOS/Android with Lighthouse 90+ before sign-off.",
+    "summary": "A remarkably clear brief for a Shopify storefront with 5 defined pages, explicit commerce features, client content deadline (June 10), approved budget ($4,500–$6,000), fixed launch date (July 20, 2027), 2 revision rounds, and measurable QA sign-off (Lighthouse 90+ across Chrome, Safari, iOS/Android).",
+    "vagueTerms": [],
+    "dimensions": [
+      { "id": "dim-channel", "name": "Channel", "status": "confirmed", "confidence": 99, "extractedValue": "Microsoft Teams", "quote": "We need an e-commerce store on Shopify", "reasoning": "Structured Teams brief ready for immediate kickoff." },
+      { "id": "dim-pages", "name": "Pages / Screens", "status": "confirmed", "confidence": 99, "extractedValue": "5 pages: Home, Shop, Product Detail, About, Contact", "quote": "5 core pages: Home, Shop, Product Detail, About, and Contact", "reasoning": "Complete core page inventory listed." },
+      { "id": "dim-features", "name": "Required Features", "status": "confirmed", "confidence": 98, "extractedValue": "Search & filters, wishlist, discount coupons, Stripe checkout, newsletter", "quote": "search & filters, wishlist, discount coupons, Stripe checkout, and newsletter signup", "reasoning": "Every storefront feature is explicitly named." },
+      { "id": "dim-design", "name": "Design Expectations", "status": "unclear", "confidence": 68, "extractedValue": "Shopify theme (style references pending)", "quote": "e-commerce store on Shopify", "reasoning": "Platform is locked; confirm custom theme vs. adapted Shopify template." },
+      { "id": "dim-content", "name": "Content Provider", "status": "confirmed", "confidence": 99, "extractedValue": "Client provides photography and copy by June 10", "quote": "Client will provide product photography and copy by June 10.", "reasoning": "Both owner and delivery date are explicitly defined." },
+      { "id": "dim-budget", "name": "Budget Range", "status": "confirmed", "confidence": 98, "extractedValue": "$4,500–$6,000 approved", "quote": "Approved budget: $4,500–$6,000.", "reasoning": "Approved commercial range locked." },
+      { "id": "dim-deadline", "name": "Deadline", "status": "confirmed", "confidence": 99, "extractedValue": "July 20, 2027", "quote": "Target launch date is July 20, 2027.", "reasoning": "Exact calendar launch date provided." },
+      { "id": "dim-hosting", "name": "Hosting & Domain", "status": "confirmed", "confidence": 92, "extractedValue": "Shopify managed hosting", "quote": "e-commerce store on Shopify", "reasoning": "Shopify handles hosting; only domain DNS access remains to confirm." },
+      { "id": "dim-revisions", "name": "Revisions", "status": "confirmed", "confidence": 99, "extractedValue": "2 rounds of revisions", "quote": "Includes 2 rounds of revisions", "reasoning": "Revision cap is explicitly specified." },
+      { "id": "dim-acceptance", "name": "Acceptance Criteria", "status": "confirmed", "confidence": 98, "extractedValue": "QA on Chrome, Safari, iOS/Android + Lighthouse 90+", "quote": "QA tested on Chrome, Safari, and mobile iOS/Android with Lighthouse 90+ before sign-off.", "reasoning": "Concrete, objective release gate defined." }
+    ],
+    "briefSections": [
+      { "id": "au-overview", "title": "Project Overview", "content": "Launch the **Aurelia Home Storefront** on **Shopify** by **July 20, 2027**, within an approved budget of **$4,500–$6,000**." },
+      { "id": "au-scope", "title": "Core Pages & Features", "content": "- Pages: Home, Shop, Product Detail, About, Contact\n- Features: Search & filters, wishlist, discount coupons, Stripe checkout, newsletter signup" },
+      { "id": "au-qa", "title": "Governance & Sign-Off", "content": "- Client content handover due **June 10**\n- **2 rounds of revisions** included\n- QA gate: Chrome, Safari, mobile iOS/Android, **Lighthouse 90+**" }
+    ],
+    "deliverables": [
+      { "id": "au-d1", "title": "Configure Shopify store, collections & domain", "category": "Platform", "owner": "Engineering", "done": true, "sourceQuote": "e-commerce store on Shopify" },
+      { "id": "au-d2", "title": "Build Home, Shop, Product Detail, About & Contact templates", "category": "Frontend", "owner": "Engineering", "done": true, "sourceQuote": "5 core pages" },
+      { "id": "au-d3", "title": "Implement search, filters, wishlist & discount coupons", "category": "Features", "owner": "Engineering", "done": true, "sourceQuote": "search & filters, wishlist, discount coupons" },
+      { "id": "au-d4", "title": "Connect Stripe checkout & newsletter signup", "category": "Integration", "owner": "Engineering", "done": false, "sourceQuote": "Stripe checkout, and newsletter signup" },
+      { "id": "au-d5", "title": "Receive product photography & copy (Due June 10)", "category": "Content", "owner": "Client", "done": false, "sourceQuote": "product photography and copy by June 10" },
+      { "id": "au-d6", "title": "Pass Lighthouse 90+ & cross-browser QA gate", "category": "QA", "owner": "QA + Client", "done": false, "sourceQuote": "Lighthouse 90+ before sign-off" }
+    ],
+    "questions": [
+      { "id": "q-au-1", "priority": "low", "dimension": "Design Expectations", "text": "Should we customize a paid Shopify OS 2.0 theme or design a bespoke custom storefront theme from scratch?", "whyItMatters": "Helps optimize the $4,500–$6,000 budget allocation.", "answer": "", "status": "open" },
+      { "id": "q-au-2", "priority": "low", "dimension": "Hosting & Domain", "text": "Do you have an existing domain registrar and Shopify collaborator access ready?", "whyItMatters": "Prevents last-minute DNS launch delays.", "answer": "", "status": "open" }
+    ],
+    "pipelineTrace": [
+      { "step": "01 Input Capture", "status": "ok", "detail": "Captured 463 characters from Microsoft Teams channel." },
+      { "step": "02 Requirement Extraction", "status": "ok", "detail": "9 of 10 dimensions confirmed with high confidence." },
+      { "step": "03 Ambiguity Scan", "status": "ok", "detail": "Zero critical vague terms detected." },
+      { "step": "04 Quote Verification", "status": "ok", "detail": "All verbatim quotes verified." },
+      { "step": "05 Brief Synthesis", "status": "ok", "detail": "Ready for contract signature and sprint kickoff." }
+    ]
+  }
+]

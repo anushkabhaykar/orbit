@@ -1,0 +1,111 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+}
+
+/* Subtle architectural dot grid for hero / intake canvas */
+.orbit-grid-bg {
+  background-image: radial-gradient(rgba(17, 19, 24, 0.11) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .orbit-grid-bg {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 125, 138, 0.28);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 125, 138, 0.45);
+}
+
+/* Interactive evidence highlight styles */
+.evidence-mark-confirmed {
+  background-color: rgba(16, 185, 129, 0.16);
+  border-bottom: 2px solid #059669;
+  border-radius: 3px;
+  padding: 1px 2px;
+  cursor: pointer;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dark .evidence-mark-confirmed {
+  background-color: rgba(16, 185, 129, 0.22);
+  border-bottom-color: #34d399;
+}
+
+.evidence-mark-unclear {
+  background-color: rgba(245, 158, 11, 0.2);
+  border-bottom: 2px dashed #d97706;
+  border-radius: 3px;
+  padding: 1px 2px;
+  cursor: pointer;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dark .evidence-mark-unclear {
+  background-color: rgba(245, 158, 11, 0.24);
+  border-bottom-color: #fbbf24;
+}
+
+.evidence-mark-active {
+  box-shadow: 0 0 0 3px rgba(37, 88, 255, 0.35);
+  background-color: rgba(37, 88, 255, 0.18) !important;
+  border-bottom-color: #2558ff !important;
+}
+
+/* Crisp print-to-PDF formatting for exported brief */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111318 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-card {
+    border: 1px solid #d4d4d8 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    background: #ffffff !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
