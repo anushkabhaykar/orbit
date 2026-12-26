@@ -45,10 +45,9 @@ export function WorkspaceProvider({ children }) {
     }
   });
   const [health, setHealth] = useState({
-    ok: false,
+    ok: true,
     online: false,
     geminiConfigured: false,
-    mongoConfigured: false,
     storage: 'local',
     mode: 'rule-based',
   });
