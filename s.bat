@@ -31,17 +31,9 @@ if not exist "node_modules\" (
     echo.
 )
 
-if exist ".env" (
-    echo   Loaded local .env configuration.
-) else (
-    echo   No .env found - running with built-in Zero-Assumption Rule Engine.
-    echo   ^(Copy .env.example to .env anytime to enable Gemini AI / MongoDB.^)
-)
-
 echo.
 echo       Frontend : http://localhost:5173 ^(opening in Chrome^)
-echo       API      : http://localhost:3001
-echo       Press Ctrl+C in this window to stop both servers.
+echo       Press Ctrl+C in this window to stop the dev server.
 echo.
 
 start "" /b cmd /c ""%~f0" --open-chrome"

@@ -1,0 +1,54 @@
+/* React Toastify ORBIT styling */
+.Toastify__toast-container {
+  z-index: 9000;
+  font-family: var(--font-sans);
+}
+
+.Toastify__toast {
+  border-radius: var(--radius-lg) !important;
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-default) !important;
+  box-shadow: var(--shadow-elevated) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  min-height: 50px !important;
+  padding: 12px 14px !important;
+}
+
+.Toastify__toast--success {
+  border-left: 4px solid var(--confirmed-accent) !important;
+}
+
+.Toastify__toast--error {
+  border-left: 4px solid var(--missing-accent) !important;
+}
+
+.Toastify__toast--warning {
+  border-left: 4px solid var(--unclear-accent) !important;
+}
+
+.Toastify__toast--info {
+  border-left: 4px solid var(--orbit-500) !important;
+}
+
+.Toastify__close-button {
+  color: var(--text-muted) !important;
+  opacity: 0.75 !important;
+}
+
+.Toastify__progress-bar--success {
+  background: var(--confirmed-accent) !important;
+}
+
+.Toastify__progress-bar--error {
+  background: var(--missing-accent) !important;
+}
+
+.Toastify__progress-bar--warning {
+  background: var(--unclear-accent) !important;
+}
+
+.Toastify__progress-bar--info {
+  background: var(--orbit-500) !important;
+}
