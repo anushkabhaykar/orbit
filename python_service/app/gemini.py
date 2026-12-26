@@ -14,7 +14,7 @@ from .analyzer import (
     utc_now_iso,
 )
 from .config import Settings
-from .schemas import ALLOWED_IMAGE_TYPES, Brief, PipelineStep
+from .schemas import ALLOWED_IMAGE_TYPES, AiUsageMeta, Brief, PipelineStep
 
 _DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
 
@@ -121,6 +121,9 @@ async def run_gemini_analysis(
     candidates = body.get("candidates") or []
     if not candidates:
         raise RuntimeError("Gemini API returned no analysis candidates.")
+    usage_meta = body.get("usageMetadata") if isinstance(body, dict) else None
+    raw_tokens = usage_meta.get("totalTokenCount") if isinstance(usage_meta, dict) else None
+    token_usage = raw_tokens if isinstance(raw_tokens, int) and raw_tokens >= 0 else None
     text_out = "".join(
         p.get("text", "")
         for p in ((candidates[0].get("content") or {}).get("parts") or [])
@@ -177,4 +180,14 @@ async def run_gemini_analysis(
             detail=f"Final clarity score: {compute_clarity_score(verified.dimensions, verified.questions)}%.",
         ),
     ]
-    return verified.model_copy(update={"pipelineTrace": next_trace})
+    return verified.model_copy(
+        update={
+            "pipelineTrace": next_trace,
+            "aiMeta": AiUsageMeta(
+                provider="gemini",
+                model=settings.gemini_model,
+                requestStatus="success",
+                tokenUsage=token_usage,
+            ),
+        }
+    )

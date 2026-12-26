@@ -427,5 +427,43 @@ export function createBriefRepository(db, config) {
       );
       return res.rowCount > 0;
     },
+
+    async importBriefsForUser(userId, briefs) {
+      return db.withTransaction(async (client) => {
+        const existingRes = await client.query(
+          'SELECT id, title, raw_text FROM briefs WHERE user_id = $1',
+          [userId]
+        );
+        const existingSignatures = new Set(
+          existingRes.rows.map(
+            (r) => `${String(r.title).trim().toLowerCase()}::${String(r.raw_text).trim()}`
+          )
+        );
+        const existingIds = new Set(existingRes.rows.map((r) => r.id));
+
+        const importedBriefs = [];
+        let skippedCount = 0;
+
+        for (const item of briefs) {
+          const sig = `${String(item.title || '').trim().toLowerCase()}::${String(
+            item.rawText || ''
+          ).trim()}`;
+          if ((item.id && existingIds.has(item.id)) || existingSignatures.has(sig)) {
+            skippedCount += 1;
+            continue;
+          }
+          const created = await insertFullBriefWithClient(client, userId, item);
+          existingSignatures.add(sig);
+          existingIds.add(created.id);
+          importedBriefs.push(created);
+        }
+
+        return {
+          importedCount: importedBriefs.length,
+          skippedCount,
+          importedBriefs,
+        };
+      });
+    },
   };
 }

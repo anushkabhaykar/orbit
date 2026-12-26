@@ -119,6 +119,8 @@ export const STATUS_META = {
   },
 };
 
+export const DEFAULT_THEME = 'light';
+
 export const STORAGE_KEYS = {
   BRIEFS: 'orbit_saved_briefs_v1',
   THEME: 'orbit_theme_v1',

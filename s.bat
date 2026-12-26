@@ -1,7 +1,13 @@
 @echo off
 setlocal
 title ORBIT - Full Stack Launcher
-cd /d "%~dp0"
+set "ORBIT_ROOT=%~dp0"
+pushd "%ORBIT_ROOT%" >nul 2>nul
+if %errorlevel% neq 0 (
+    echo   [ERROR] Could not switch to ORBIT project directory: %ORBIT_ROOT%
+    pause
+    exit /b 1
+)
 
 echo.
 echo       =============================================
@@ -121,10 +127,12 @@ if %errorlevel% neq 0 (
 
 REM 9. Launch Python FastAPI + Node.js API + Vite Frontend together
 echo.
-node server/scripts/dev-all.js %*
-if %errorlevel% neq 0 (
+node "%ORBIT_ROOT%server\scripts\dev-all.js" %*
+set "ORBIT_EXIT=%errorlevel%"
+popd >nul 2>nul
+if %ORBIT_EXIT% neq 0 (
     echo.
     echo   [ERROR] ORBIT stopped unexpectedly.
     pause
 )
-exit /b %errorlevel%
+exit /b %ORBIT_EXIT%

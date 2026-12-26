@@ -102,6 +102,14 @@ class PipelineStep(StrictModel):
     detail: str = ""
 
 
+class AiUsageMeta(StrictModel):
+    provider: Literal["gemini", "rule-based"] = "rule-based"
+    model: str = ""
+    requestStatus: Literal["success", "failed", "fallback"] = "success"
+    errorMessage: Optional[str] = None
+    tokenUsage: Optional[int] = Field(default=None, ge=0)
+
+
 class Brief(StrictModel):
     id: str
     title: str
@@ -118,6 +126,7 @@ class Brief(StrictModel):
     deliverables: list[Deliverable] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
     pipelineTrace: list[PipelineStep] = Field(default_factory=list)
+    aiMeta: Optional[AiUsageMeta] = None
 
 
 class ResolveQuestionRequest(StrictModel):

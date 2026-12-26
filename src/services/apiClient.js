@@ -50,6 +50,17 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+function buildQuery(params = {}) {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      sp.set(k, String(v).trim());
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : '';
+}
+
 export async function fetchApiHealth() {
   try {
     const response = await fetch('/api/health', {
@@ -88,7 +99,7 @@ export async function fetchCurrentUser() {
     const data = await apiRequest('/api/auth/me', { method: 'GET' });
     return data?.user || null;
   } catch (err) {
-    if (err?.status === 401) return null;
+    if (err?.status === 401 || err?.status === 403) return null;
     throw err;
   }
 }
@@ -118,6 +129,13 @@ export async function fetchBriefsApi(limit = 30) {
     method: 'GET',
   });
   return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function importLocalBriefsApi(briefs) {
+  return apiRequest('/api/briefs/import', {
+    method: 'POST',
+    body: { briefs },
+  });
 }
 
 export async function analyzeProjectRequest(payload) {
@@ -158,5 +176,75 @@ export async function resolveQuestionApi(briefId, questionId, resolution) {
 export async function deleteBriefApi(id) {
   return apiRequest(`/api/briefs/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+/* ==================== ADMIN PORTAL APIs ==================== */
+
+export async function fetchAdminOverview() {
+  return apiRequest('/api/admin/overview', { method: 'GET' });
+}
+
+export async function fetchAdminUsers(params = {}) {
+  return apiRequest(`/api/admin/users${buildQuery(params)}`, { method: 'GET' });
+}
+
+export async function fetchAdminUserDetail(id) {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'GET',
+  });
+}
+
+export async function updateAdminUser(id, patch) {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+}
+
+export async function deleteAdminUser(id) {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchAdminBriefs(params = {}) {
+  return apiRequest(`/api/admin/briefs${buildQuery(params)}`, { method: 'GET' });
+}
+
+export async function fetchAdminBriefDetail(id) {
+  return apiRequest(`/api/admin/briefs/${encodeURIComponent(id)}`, {
+    method: 'GET',
+  });
+}
+
+export async function deleteAdminBrief(id) {
+  return apiRequest(`/api/admin/briefs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchAdminAiUsage(params = {}) {
+  return apiRequest(`/api/admin/ai-usage${buildQuery(params)}`, { method: 'GET' });
+}
+
+export async function fetchAdminActivityLogs(params = {}) {
+  return apiRequest(`/api/admin/activity-logs${buildQuery(params)}`, {
+    method: 'GET',
+  });
+}
+
+export async function fetchAdminSystemHealth() {
+  return apiRequest('/api/admin/system-health', { method: 'GET' });
+}
+
+export async function fetchAdminSettings() {
+  return apiRequest('/api/admin/settings', { method: 'GET' });
+}
+
+export async function updateAdminSettings(patch) {
+  return apiRequest('/api/admin/settings', {
+    method: 'PATCH',
+    body: patch,
   });
 }

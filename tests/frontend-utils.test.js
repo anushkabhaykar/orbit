@@ -12,6 +12,8 @@ import {
 } from '../src/utils/formatters.js';
 import { validateRequestInput, validateQuestionText } from '../src/utils/validators.js';
 import { runClientMockAnalysis } from '../src/utils/mockAnalyzer.js';
+import { DEFAULT_THEME, STORAGE_KEYS } from '../src/data/constants.js';
+import { applyTheme, getStartupTheme, resetStartupTheme } from '../src/utils/theme.js';
 
 test('resolveQuestionAnalysis promotes dimension and boosts clarity score', () => {
   const [brief] = getInitialMockAnalyses();
@@ -90,4 +92,52 @@ test('runClientMockAnalysis handles custom unstructured text', () => {
   assert.equal(result.dimensions.length, 10);
   assert.ok(result.vagueTerms.some((t) => t.phrase === 'modern'));
   assert.equal(result.clarityScore, computeClarityScore(result.dimensions, result.questions));
+});
+
+test('global theme defaults to light mode and clears stale dark settings on startup', () => {
+  assert.equal(DEFAULT_THEME, 'light');
+  assert.equal(getStartupTheme(), 'light');
+
+  const classSet = new Set(['dark']);
+  const mockDoc = {
+    documentElement: {
+      classList: {
+        toggle: (cls, force) => {
+          if (force) classSet.add(cls);
+          else classSet.delete(cls);
+        },
+      },
+      dataset: { theme: 'dark' },
+      style: { colorScheme: 'dark' },
+    },
+  };
+  const store = new Map([[STORAGE_KEYS.THEME, 'dark']]);
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+  };
+
+  const originalWindow = globalThis.window;
+  globalThis.window = {
+    matchMedia: () => ({ matches: true }),
+  };
+
+  try {
+    const startup = resetStartupTheme(mockStorage, mockDoc);
+    assert.equal(startup, 'light');
+    assert.equal(classSet.has('dark'), false);
+    assert.equal(mockDoc.documentElement.dataset.theme, 'light');
+    assert.equal(mockDoc.documentElement.style.colorScheme, 'light');
+    assert.equal(store.get(STORAGE_KEYS.THEME), 'light');
+
+    // In-session toggle can temporarily apply dark and return to light cleanly
+    assert.equal(applyTheme('dark', mockDoc), 'dark');
+    assert.equal(classSet.has('dark'), true);
+    assert.equal(mockDoc.documentElement.dataset.theme, 'dark');
+    assert.equal(applyTheme('light', mockDoc), 'light');
+    assert.equal(classSet.has('dark'), false);
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
 });

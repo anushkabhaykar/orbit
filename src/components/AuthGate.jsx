@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
 import { OrbitLogo } from './Navbar.jsx';
 import Button from './ui/Button.jsx';
 import ValidationBanner from './ui/ValidationBanner.jsx';
@@ -8,11 +8,12 @@ import styles from './AuthGate.module.css';
 export default function AuthGate({
   health,
   darkMode,
+  initialMode = 'login',
   onToggleDark,
   onLogin,
   onRegister,
 }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState(initialMode === 'register' ? 'register' : 'login'); // 'login' | 'register'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +25,11 @@ export default function AuthGate({
     setMode(next);
     setError(null);
   };
+
+  React.useEffect(() => {
+    setMode(initialMode === 'register' ? 'register' : 'login');
+    setError(null);
+  }, [initialMode]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -61,9 +67,6 @@ export default function AuthGate({
     }
   };
 
-  const pgOk = health?.postgres === 'connected';
-  const pyOk = health?.python === 'connected';
-
   return (
     <div className={`${styles.shell} orbit-grid-bg`}>
       <header className={styles.topbar}>
@@ -85,19 +88,14 @@ export default function AuthGate({
 
       <main className={styles.main}>
         <section className={styles.card} aria-label="ORBIT authentication">
-          <div className={styles.eyebrow}>
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>Secure Workspace · PostgreSQL + Python</span>
-          </div>
-
           <h1 className={styles.heading}>
             {mode === 'login' ? 'Sign in to ORBIT' : 'Create your workspace'}
           </h1>
-          <p className={styles.sub}>
-            {mode === 'login'
-              ? 'Access your private project briefs stored securely in PostgreSQL.'
-              : 'Every account gets an isolated brief workspace with starter examples.'}
-          </p>
+          {mode === 'register' && (
+            <p className={styles.sub}>
+              Every account gets an isolated brief workspace with starter examples.
+            </p>
+          )}
 
           <div className={styles.tabs} role="tablist" aria-label="Account mode">
             <button
@@ -217,18 +215,6 @@ export default function AuthGate({
               {mode === 'login' ? 'Sign In' : 'Create Account'}
             </Button>
           </form>
-
-          <div className={styles.statusStrip} aria-label="Backend service health">
-            <span className={styles.statusItem}>
-              <span className={`${styles.dot} ${pgOk ? styles.dotOk : styles.dotBad}`} />
-              Postgres {pgOk ? 'OK' : 'Off'}
-            </span>
-            <span className={styles.statusItem}>
-              <span className={`${styles.dot} ${pyOk ? styles.dotOk : styles.dotBad}`} />
-              Python {pyOk ? 'OK' : 'Off'}
-            </span>
-            <span className={styles.statusItem}>HttpOnly Session</span>
-          </div>
         </section>
       </main>
     </div>

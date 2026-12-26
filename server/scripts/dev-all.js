@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const NO_BROWSER = process.argv.includes('--no-browser');
+const DEFAULT_FRONTEND_URL = 'http://localhost:5173/';
 
 const config = loadConfig();
 
@@ -29,13 +31,96 @@ if (!fs.existsSync(viteBin)) {
 
 const children = [];
 let shuttingDown = false;
+let viteBoundLocal = false;
+let browserOpened = false;
 
-function pipePrefixed(stream, tag, colorCode, isError = false) {
+function isPortListening(host, port, timeoutMs = 800) {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host, port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve(false);
+    }, timeoutMs);
+
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(false);
+    });
+  });
+}
+
+async function fetchHttpText(url, timeoutMs = 1_500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    const text = await res.text();
+    return { status: res.status, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function ensurePortsAvailable(pythonHost, pythonPort, nodeHost, nodePort) {
+  const [v4Busy, v6Busy, nodeBusy, pyBusy] = await Promise.all([
+    isPortListening('127.0.0.1', 5173),
+    isPortListening('::1', 5173),
+    isPortListening(nodeHost, Number(nodePort)),
+    isPortListening(pythonHost, Number(pythonPort)),
+  ]);
+
+  if (v4Busy || v6Busy) {
+    let foreignTitle = '';
+    for (const probeUrl of ['http://127.0.0.1:5173/', 'http://localhost:5173/']) {
+      try {
+        const { text } = await fetchHttpText(probeUrl, 1200);
+        const match = text.match(/<title>(.*?)<\/title>/i);
+        if (match?.[1]) {
+          foreignTitle = match[1].trim();
+          break;
+        }
+      } catch {
+        // Ignore probe read failures
+      }
+    }
+    const appDesc = foreignTitle ? ` (currently serving "${foreignTitle}")` : '';
+    console.error(
+      `[ORBIT] Port 5173 is already in use by another process${appDesc}.`
+    );
+    console.error(
+      '[ORBIT] Stop the existing process using port 5173 (e.g., an already running ORBIT or Tenant-project Vite server) and re-run ./s.bat.'
+    );
+    process.exit(1);
+  }
+
+  if (nodeBusy) {
+    console.error(
+      `[ORBIT] Node.js API port ${nodePort} (${nodeHost}) is already in use. Stop the existing process and retry.`
+    );
+    process.exit(1);
+  }
+
+  if (pyBusy) {
+    console.error(
+      `[ORBIT] Python FastAPI port ${pythonPort} (${pythonHost}) is already in use. Stop the existing process and retry.`
+    );
+    process.exit(1);
+  }
+}
+
+function pipePrefixed(stream, tag, colorCode, isError = false, onLine = null) {
   if (!stream) return;
   const rl = readline.createInterface({ input: stream });
   rl.on('line', (line) => {
     const out = isError ? process.stderr : process.stdout;
     out.write(`\x1b[${colorCode}m[${tag}]\x1b[0m ${line}\n`);
+    if (onLine) onLine(line);
   });
 }
 
@@ -69,7 +154,7 @@ function shutdown(exitCode = 0) {
   setTimeout(() => process.exit(exitCode), 600).unref();
 }
 
-function launchService({ tag, colorCode, command, args, env }) {
+function launchService({ tag, colorCode, command, args, env, onStdoutLine }) {
   const child = spawn(command, args, {
     cwd: ROOT_DIR,
     env: { ...process.env, ...env },
@@ -77,7 +162,7 @@ function launchService({ tag, colorCode, command, args, env }) {
     windowsHide: true,
   });
 
-  pipePrefixed(child.stdout, tag, colorCode, false);
+  pipePrefixed(child.stdout, tag, colorCode, false, onStdoutLine);
   pipePrefixed(child.stderr, tag, colorCode, true);
 
   child.on('error', (err) => {
@@ -102,11 +187,8 @@ async function waitForUrl(url, timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline && !shuttingDown) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1_500);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.status >= 200 && res.status < 500) return true;
+      const { status } = await fetchHttpText(url, 1_500);
+      if (status >= 200 && status < 500) return true;
     } catch {
       // Still starting
     }
@@ -115,26 +197,39 @@ async function waitForUrl(url, timeoutMs = 20_000) {
   return false;
 }
 
-function openBrowser(url) {
-  if (NO_BROWSER || !isWindows) return;
-  const chromePaths = [
-    path.join(process.env.ProgramFiles || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env.LocalAppData || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-  ];
-  const chrome = chromePaths.find((p) => p && fs.existsSync(p));
-  try {
-    if (chrome) {
-      const browser = spawn(chrome, [url], { detached: true, stdio: 'ignore' });
-      browser.unref();
-    } else {
-      const fallback = spawn('cmd', ['/c', 'start', '', url], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      fallback.unref();
+async function waitForOrbitFrontend(url, timeoutMs = 25_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && !shuttingDown) {
+    if (viteBoundLocal) {
+      try {
+        const { status, text } = await fetchHttpText(url, 1_500);
+        if (
+          status === 200 &&
+          text.includes('ORBIT') &&
+          text.includes('data-theme="light"')
+        ) {
+          return true;
+        }
+      } catch {
+        // Still starting
+      }
     }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+  return false;
+}
+
+function openBrowser(url) {
+  if (NO_BROWSER || !isWindows || browserOpened) return;
+  browserOpened = true;
+  try {
+    // Launch the user's default Windows browser cleanly without a visible CMD window
+    const launcher = spawn('cmd', ['/c', 'start', '', url], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    launcher.unref();
   } catch {
     // Non-fatal if browser could not be launched automatically
   }
@@ -147,8 +242,11 @@ const pythonPort = String(process.env.PYTHON_SERVICE_PORT || '8001');
 const pythonHost = process.env.PYTHON_SERVICE_HOST || '127.0.0.1';
 const nodeUrl = `http://${config.host}:${config.port}`;
 const pythonUrl = `http://${pythonHost}:${pythonPort}`;
-const frontendUrl = 'http://localhost:5173';
+const frontendUrl = DEFAULT_FRONTEND_URL;
 
+await ensurePortsAvailable(pythonHost, pythonPort, config.host, config.port);
+
+console.log(`[ORBIT] Project root : ${ROOT_DIR}`);
 console.log('[ORBIT] Starting Python FastAPI, Node.js API, and Vite frontend...\n');
 
 launchService({
@@ -180,20 +278,32 @@ launchService({
   tag: 'VITE',
   colorCode: '35',
   command: process.execPath,
-  args: [viteBin, '--port', '5173'],
+  args: [viteBin, '--port', '5173', '--strictPort'],
+  onStdoutLine: (line) => {
+    const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
+    if (/Local:\s+https?:\/\/localhost:5173/i.test(clean)) {
+      viteBoundLocal = true;
+    }
+  },
 });
 
 Promise.all([
   waitForUrl(`${pythonUrl}/health`),
   waitForUrl(`${nodeUrl}/api/health`),
-  waitForUrl(frontendUrl),
+  waitForOrbitFrontend(frontendUrl),
 ]).then(([pyOk, nodeOk, viteOk]) => {
   if (shuttingDown) return;
   console.log('\n=============================================');
   console.log(`  Python Engine : ${pythonUrl} (${pyOk ? 'READY' : 'STARTING'})`);
   console.log(`  Node.js API   : ${nodeUrl} (${nodeOk ? 'READY' : 'STARTING'})`);
-  console.log(`  Frontend UI   : ${frontendUrl} (${viteOk ? 'READY' : 'STARTING'})`);
+  console.log(`  Frontend UI   : ${frontendUrl} (${viteOk ? 'READY (ORBIT)' : 'UNVERIFIED'})`);
   console.log('  Press Ctrl+C to stop all 3 services cleanly.');
   console.log('=============================================\n');
-  if (viteOk) openBrowser(frontendUrl);
+  if (viteOk) {
+    openBrowser(frontendUrl);
+  } else {
+    console.error(
+      `[ORBIT] Skipped opening browser because ${frontendUrl} did not verify as ORBIT.`
+    );
+  }
 });

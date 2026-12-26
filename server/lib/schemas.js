@@ -125,3 +125,89 @@ export const ResolveQuestionSchema = z.object({
   answer: z.string().max(2000).optional().default(''),
   status: z.enum(['resolved', 'open', 'deferred']).optional(),
 });
+
+export const UserIdSchema = z
+  .string()
+  .trim()
+  .uuid('Invalid user identifier.');
+
+export const AdminUserPatchSchema = z
+  .object({
+    role: z.enum(['user', 'admin']).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((obj) => obj.role !== undefined || obj.isActive !== undefined, {
+    message: 'Provide role or isActive to update the user.',
+  });
+
+export const AdminSettingsPatchSchema = z
+  .object({
+    maintenanceMode: z.boolean().optional(),
+    allowRegistration: z.boolean().optional(),
+    maintenanceMessage: z.string().trim().max(300).optional(),
+    maxBriefsPerUser: z.number().int().min(5).max(500).optional(),
+    sessionTtlDays: z.number().int().min(1).max(30).optional(),
+    adminName: z.string().trim().min(2).max(120).optional(),
+    currentPassword: z.string().min(1).max(128).optional(),
+    newPassword: z.string().min(8).max(128).optional(),
+  })
+  .superRefine((obj, ctx) => {
+    if ((obj.newPassword && !obj.currentPassword) || (!obj.newPassword && obj.currentPassword)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['newPassword'],
+        message: 'Both currentPassword and newPassword are required to update your password.',
+      });
+    }
+    if (Object.keys(obj).length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide at least one setting or profile field to update.',
+      });
+    }
+  });
+
+export const ImportBriefItemSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
+  title: z.string().trim().min(1).max(200),
+  channel: z.string().trim().min(1).max(40).optional().default('WhatsApp'),
+  engineMode: z.enum(['rule-based', 'gemini']).optional().default('rule-based'),
+  clarityScore: z.number().min(0).max(100).optional().default(0),
+  createdAt: z.string().max(64).optional(),
+  updatedAt: z.string().max(64).optional(),
+  rawText: z.string().max(15000).optional().default(''),
+  summary: z.string().max(5000).optional().default(''),
+  vagueTerms: z
+    .array(
+      z.object({
+        phrase: z.string().max(200),
+        reason: z.string().max(1000).optional().default(''),
+        suggestion: z.string().max(1000).optional().default(''),
+      })
+    )
+    .max(100)
+    .optional()
+    .default([]),
+  dimensions: z.array(DimensionSchema).max(15).optional().default([]),
+  briefSections: z.array(BriefSectionSchema).max(50).optional().default([]),
+  deliverables: z.array(DeliverableSchema).max(150).optional().default([]),
+  questions: z.array(QuestionSchema).max(100).optional().default([]),
+  pipelineTrace: z
+    .array(
+      z.object({
+        step: z.string().max(200),
+        status: z.string().max(40).optional().default('ok'),
+        detail: z.string().max(1000).optional().default(''),
+      })
+    )
+    .max(30)
+    .optional()
+    .default([]),
+});
+
+export const ImportBriefsRequestSchema = z.object({
+  briefs: z
+    .array(ImportBriefItemSchema)
+    .min(1, 'Select at least one local brief to import.')
+    .max(30, 'Cannot import more than 30 briefs at once.'),
+});

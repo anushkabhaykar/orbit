@@ -18,6 +18,7 @@ import QuestionsView from '../components/QuestionsView.jsx';
 import HistoryDrawer from '../components/HistoryDrawer.jsx';
 import EngineInfoModal from '../components/EngineInfoModal.jsx';
 import AuthGate from '../components/AuthGate.jsx';
+import LocalMigrationBanner from '../components/LocalMigrationBanner.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import SkeletonLoader from '../components/ui/SkeletonLoader.jsx';
@@ -47,6 +48,11 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     deleteBrief,
     updateBrief,
     resolveQuestion,
+    pendingLocalBriefs,
+    localMigrationDismissed,
+    isImportingLocal,
+    importLocalBriefs,
+    dismissLocalMigration,
     health,
     isAnalyzing,
     pipelineStage,
@@ -182,6 +188,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         onToggleDark={toggleDarkMode}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenEngineInfo={() => setEngineInfoOpen(true)}
+        onOpenAdmin={() => navigate('/admin')}
         onNewRequest={handleNewRequest}
         onExportPdf={exportActivePdf}
         onPrint={printCurrentView}
@@ -208,6 +215,18 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         />
 
         <main id="orbit-main" className={`${styles.main} print-container`}>
+          {!isAnalyzing &&
+            !localMigrationDismissed &&
+            pendingLocalBriefs.length > 0 && (
+              <div style={{ padding: '16px 24px 0', maxWidth: 1120, margin: '0 auto' }} className="no-print">
+                <LocalMigrationBanner
+                  count={pendingLocalBriefs.length}
+                  importing={isImportingLocal}
+                  onImport={importLocalBriefs}
+                  onDismiss={dismissLocalMigration}
+                />
+              </div>
+            )}
           {isAnalyzing ? (
             <PipelineLoader
               activeStage={pipelineStage}

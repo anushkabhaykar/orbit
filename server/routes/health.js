@@ -1,12 +1,15 @@
 import { Router } from 'express';
 
-export function createHealthRouter({ db, pythonClient }) {
+export function createHealthRouter({ db, pythonClient, adminRepo }) {
   const router = Router();
 
   router.get('/', async (_req, res) => {
-    const [dbStatus, pyStatus] = await Promise.all([
+    const [dbStatus, pyStatus, settings] = await Promise.all([
       db.checkHealth(),
       pythonClient.checkHealth(),
+      adminRepo?.getSettings
+        ? adminRepo.getSettings().catch(() => ({ maintenanceMode: false, allowRegistration: true }))
+        : Promise.resolve({ maintenanceMode: false, allowRegistration: true }),
     ]);
 
     const online = Boolean(dbStatus.ok && pyStatus.ok);
@@ -19,7 +22,10 @@ export function createHealthRouter({ db, pythonClient }) {
       postgres: dbStatus.status,
       python: pyStatus.status,
       geminiConfigured: Boolean(pyStatus.geminiConfigured),
+      geminiModel: pyStatus.geminiModel || '',
       mode: pyStatus.mode || 'rule-based',
+      maintenanceMode: Boolean(settings.maintenanceMode),
+      allowRegistration: settings.allowRegistration !== false,
     });
   });
 

@@ -11,10 +11,12 @@
     "dev:python": "python_service\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir python_service --host 127.0.0.1 --port 8001",
     "env:init": "node server/scripts/generate-env.js",
     "db:migrate": "node server/scripts/migrate.js",
+    "admin:create": "node server/scripts/create-admin.js",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test tests/frontend-utils.test.js",
     "test:server": "node --test tests/server-api.test.js",
+    "test:admin": "node --test tests/admin-portal.test.js",
     "test:python": "python_service\\.venv\\Scripts\\python.exe -m pytest python_service/tests"
   },
   "dependencies": {

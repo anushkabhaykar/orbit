@@ -101,7 +101,7 @@ export function createRequireAuth(db, config) {
 
       const tokenHash = hashSessionToken(rawToken);
       const { rows } = await db.query(
-        `SELECT s.id AS session_id, s.user_id, u.name, u.email, u.created_at
+        `SELECT s.id AS session_id, s.user_id, u.name, u.email, u.role, u.is_active, u.created_at
          FROM sessions s
          INNER JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
@@ -119,11 +119,26 @@ export function createRequireAuth(db, config) {
       }
 
       const row = rows[0];
+      if (row.is_active === false) {
+        await db.query('DELETE FROM sessions WHERE id = $1', [row.session_id]).catch(() => {});
+        res.clearCookie(config.sessionCookieName, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: config.sessionCookieSecure,
+          path: '/',
+        });
+        return res.status(403).json({
+          error: 'Your account has been suspended by an administrator.',
+        });
+      }
+
       req.sessionId = row.session_id;
       req.user = {
         id: row.user_id,
         name: row.name,
         email: row.email,
+        role: row.role === 'admin' ? 'admin' : 'user',
+        isActive: row.is_active !== false,
         createdAt: new Date(row.created_at).toISOString(),
       };
 
@@ -137,6 +152,18 @@ export function createRequireAuth(db, config) {
     } catch (err) {
       return next(err);
     }
+  };
+}
+
+export function createRequireAdmin() {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+    if (req.user.role !== 'admin' || !req.user.isActive) {
+      return res.status(403).json({ error: 'Administrator access required.' });
+    }
+    return next();
   };
 }
 

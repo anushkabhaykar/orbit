@@ -1,14 +1,18 @@
 import { Router } from 'express';
+import { logActivity, logAiUsage } from '../lib/auditLogger.js';
 import {
   AnalyzeRequestSchema,
   BriefIdSchema,
   BriefPatchSchema,
+  ImportBriefsRequestSchema,
   QuestionIdSchema,
   ResolveQuestionSchema,
 } from '../lib/schemas.js';
 
 export function createBriefsRouter({
+  db,
   briefRepo,
+  adminRepo,
   pythonClient,
   requireAuth,
   analyzeLimiter,
@@ -18,12 +22,62 @@ export function createBriefsRouter({
   // Require valid authenticated session on every brief endpoint
   router.use(requireAuth);
 
+  async function ensureNotInMaintenance(req, res) {
+    if (req.user?.role === 'admin' || !adminRepo?.getSettings) {
+      return false;
+    }
+    const settings = await adminRepo.getSettings();
+    if (settings.maintenanceMode) {
+      res.status(503).json({
+        error:
+          settings.maintenanceMessage ||
+          'ORBIT is temporarily in maintenance mode. Please try again shortly.',
+      });
+      return true;
+    }
+    return false;
+  }
+
   router.get('/briefs', async (req, res, next) => {
     try {
       const items = await briefRepo.listBriefsByUser(req.user.id, req.query.limit);
       res.json({ items, storage: 'postgres' });
     } catch (err) {
       next(err);
+    }
+  });
+
+  router.post('/briefs/import', async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+
+    const parsed = ImportBriefsRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid local brief import payload.',
+      });
+    }
+
+    try {
+      const result = await briefRepo.importBriefsForUser(
+        req.user.id,
+        parsed.data.briefs
+      );
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.imported',
+        targetType: 'brief',
+        targetId: result.importedBriefs[0]?.id || '',
+        details: {
+          importedCount: result.importedCount,
+          skippedCount: result.skippedCount,
+        },
+      });
+      return res.status(200).json({
+        ...result,
+        storage: 'postgres',
+      });
+    } catch (err) {
+      return next(err);
     }
   });
 
@@ -45,6 +99,8 @@ export function createBriefsRouter({
   });
 
   router.post('/analyze', analyzeLimiter, async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+
     const parsed = AnalyzeRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -53,8 +109,67 @@ export function createBriefsRouter({
     }
 
     try {
-      const analyzed = await pythonClient.analyze(parsed.data);
-      const saved = await briefRepo.createBrief(req.user.id, analyzed);
+      let analyzed;
+      try {
+        analyzed = await pythonClient.analyze(parsed.data);
+      } catch (pyErr) {
+        await logAiUsage(db, {
+          userId: req.user.id,
+          provider: parsed.data.imageBase64 ? 'gemini' : 'python-engine',
+          model: '',
+          requestStatus: 'failed',
+          errorMessage: pyErr?.message || 'Analysis service error',
+          tokenUsage: null,
+        });
+        await logActivity(db, {
+          actorUserId: req.user.id,
+          action: 'ai.failure',
+          targetType: 'ai',
+          targetId: '',
+          details: { error: pyErr?.message || 'Analysis failed' },
+        });
+        throw pyErr;
+      }
+
+      const { aiMeta, ...briefPayload } = analyzed;
+      const saved = await briefRepo.createBrief(req.user.id, briefPayload);
+
+      await logAiUsage(db, {
+        userId: req.user.id,
+        provider: aiMeta?.provider || (saved.engineMode === 'gemini' ? 'gemini' : 'rule-based'),
+        model: aiMeta?.model || '',
+        requestStatus: aiMeta?.requestStatus || 'success',
+        errorMessage: aiMeta?.errorMessage || null,
+        tokenUsage: aiMeta?.tokenUsage ?? null,
+      });
+
+      if (aiMeta?.requestStatus === 'fallback') {
+        await logActivity(db, {
+          actorUserId: req.user.id,
+          action: 'ai.failure',
+          targetType: 'brief',
+          targetId: saved.id,
+          details: {
+            provider: aiMeta.provider,
+            model: aiMeta.model,
+            fallbackToRuleEngine: true,
+            error: aiMeta.errorMessage || 'Fallback triggered',
+          },
+        });
+      }
+
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.created',
+        targetType: 'brief',
+        targetId: saved.id,
+        details: {
+          title: saved.title,
+          channel: saved.channel,
+          engineMode: saved.engineMode,
+        },
+      });
+
       return res.status(201).json({
         brief: saved,
         storage: 'postgres',
@@ -66,6 +181,8 @@ export function createBriefsRouter({
   });
 
   router.patch('/briefs/:id', async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+
     const idParsed = BriefIdSchema.safeParse(req.params.id);
     if (!idParsed.success) {
       return res.status(400).json({ error: 'Invalid brief identifier.' });
@@ -87,6 +204,13 @@ export function createBriefsRouter({
       if (!updated) {
         return res.status(404).json({ error: 'Brief not found.' });
       }
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.updated',
+        targetType: 'brief',
+        targetId: idParsed.data,
+        details: { fields: Object.keys(bodyParsed.data) },
+      });
       return res.json({ brief: updated, storage: 'postgres' });
     } catch (err) {
       return next(err);
@@ -94,6 +218,8 @@ export function createBriefsRouter({
   });
 
   router.post('/briefs/:id/questions/:questionId/resolve', async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+
     const idParsed = BriefIdSchema.safeParse(req.params.id);
     const qIdParsed = QuestionIdSchema.safeParse(req.params.questionId);
     if (!idParsed.success || !qIdParsed.success) {
@@ -127,6 +253,18 @@ export function createBriefsRouter({
         clarityScore: resolved.updatedBrief.clarityScore,
       });
 
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.question_resolved',
+        targetType: 'brief',
+        targetId: idParsed.data,
+        details: {
+          questionId: qIdParsed.data,
+          status: bodyParsed.data.status || 'resolved',
+          scoreDelta: resolved.scoreDelta,
+        },
+      });
+
       return res.json({
         updatedBrief: updated,
         scoreDelta: resolved.scoreDelta,
@@ -149,6 +287,13 @@ export function createBriefsRouter({
       if (!deleted) {
         return res.status(404).json({ error: 'Brief not found.' });
       }
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.deleted',
+        targetType: 'brief',
+        targetId: idParsed.data,
+        details: {},
+      });
       return res.json({ deleted: true, storage: 'postgres' });
     } catch (err) {
       return next(err);

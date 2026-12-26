@@ -66,6 +66,7 @@ export function createPythonClient(config) {
           ok: Boolean(data?.ok),
           status: 'connected',
           geminiConfigured: Boolean(data?.geminiConfigured),
+          geminiModel: data?.geminiModel || '',
           mode: data?.mode === 'gemini' ? 'gemini' : 'rule-based',
         };
       } catch {
@@ -73,6 +74,7 @@ export function createPythonClient(config) {
           ok: false,
           status: 'unavailable',
           geminiConfigured: false,
+          geminiModel: '',
           mode: 'rule-based',
         };
       }

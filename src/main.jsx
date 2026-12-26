@@ -5,6 +5,9 @@ import './styles/tokens.css';
 import './styles/global.css';
 import './styles/toast.css';
 import App from './App.jsx';
+import { resetStartupTheme } from './utils/theme.js';
+
+resetStartupTheme();
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

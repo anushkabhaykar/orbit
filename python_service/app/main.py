@@ -9,6 +9,7 @@ from .analyzer import resolve_question_analysis, run_rule_based_analysis
 from .config import get_settings
 from .gemini import run_gemini_analysis
 from .schemas import (
+    AiUsageMeta,
     AnalyzeRequest,
     Brief,
     PipelineStep,
@@ -45,6 +46,7 @@ async def health() -> dict:
         "ok": True,
         "service": "orbit-python-engine",
         "geminiConfigured": settings.gemini_configured,
+        "geminiModel": settings.gemini_model,
         "mode": "gemini" if settings.gemini_configured else "rule-based",
     }
 
@@ -91,7 +93,14 @@ async def analyze(payload: AnalyzeRequest) -> Brief:
                             detail="Live Gemini analysis unavailable; safely fell back to deterministic Rule Engine.",
                         ),
                         *brief.pipelineTrace,
-                    ]
+                    ],
+                    "aiMeta": AiUsageMeta(
+                        provider="gemini",
+                        model=settings.gemini_model,
+                        requestStatus="fallback",
+                        errorMessage=f"{type(exc).__name__}: {str(exc)[:220]}",
+                        tokenUsage=None,
+                    ),
                 }
             )
 
@@ -101,10 +110,20 @@ async def analyze(payload: AnalyzeRequest) -> Brief:
             detail="Screenshot OCR requires GEMINI_API_KEY on the server. Paste the message text to analyze with the Rule Engine.",
         )
 
-    return run_rule_based_analysis(
+    brief = run_rule_based_analysis(
         raw_text=raw_text,
         channel=payload.channel,
         project_hint=payload.projectHint,
+    )
+    return brief.model_copy(
+        update={
+            "aiMeta": AiUsageMeta(
+                provider="rule-based",
+                model="deterministic-rules-v1",
+                requestStatus="success",
+                tokenUsage=None,
+            )
+        }
     )
 
 

@@ -8,13 +8,15 @@ import React, {
   useState,
 } from 'react';
 import { toast } from 'react-toastify';
-import { MAX_SAVED_BRIEFS, PIPELINE_STAGES, STORAGE_KEYS } from '../data/constants.js';
+import { DEFAULT_THEME, MAX_SAVED_BRIEFS, PIPELINE_STAGES, STORAGE_KEYS } from '../data/constants.js';
+import { applyTheme, getStartupTheme } from '../utils/theme.js';
 import {
   analyzeProjectRequest,
   deleteBriefApi,
   fetchApiHealth,
   fetchBriefsApi,
   fetchCurrentUser,
+  importLocalBriefsApi,
   loginUser,
   logoutUser,
   patchBriefApi,
@@ -26,32 +28,38 @@ import { exportBriefToPdf, triggerPrintView } from '../utils/pdfExporter.js';
 
 const WorkspaceContext = createContext(null);
 
-function getInitialTheme() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-    if (saved === 'dark') return true;
-    if (saved === 'light') return false;
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-  } catch {
-    return false;
-  }
+function getInitialDarkMode() {
+  return getStartupTheme() === 'dark';
 }
 
-function clearLegacyBriefStorage() {
+function readPendingLocalBriefs() {
   try {
-    localStorage.removeItem(STORAGE_KEYS.BRIEFS);
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_ID);
+    const raw = localStorage.getItem(STORAGE_KEYS.BRIEFS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        typeof item.title === 'string' &&
+        item.title.trim().length > 0 &&
+        Array.isArray(item.dimensions)
+    );
   } catch {
-    // Ignore storage errors
+    return [];
   }
 }
 
 export function WorkspaceProvider({ children }) {
-  const [darkMode, setDarkMode] = useState(getInitialTheme);
+  const [darkMode, setDarkMode] = useState(getInitialDarkMode);
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [briefs, setBriefs] = useState([]);
   const [activeBriefId, setActiveBriefId] = useState(null);
+  const [pendingLocalBriefs, setPendingLocalBriefs] = useState([]);
+  const [localMigrationDismissed, setLocalMigrationDismissed] = useState(false);
+  const [isImportingLocal, setIsImportingLocal] = useState(false);
   const [health, setHealth] = useState({
     ok: false,
     online: false,
@@ -86,14 +94,18 @@ export function WorkspaceProvider({ children }) {
   const saveTimerRef = useRef(null);
   const stageTimersRef = useRef([]);
 
-  // Sync dark mode class on <html>
+  // Always initialize storage to Light Mode on startup so refreshes/restarts open in Light Mode
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
     try {
-      localStorage.setItem(STORAGE_KEYS.THEME, darkMode ? 'dark' : 'light');
+      localStorage.setItem(STORAGE_KEYS.THEME, DEFAULT_THEME);
     } catch {
       // Ignore storage errors
     }
+  }, []);
+
+  // Sync active theme onto <html> (in-session toggle stays scoped to current session)
+  useEffect(() => {
+    applyTheme(darkMode ? 'dark' : DEFAULT_THEME);
   }, [darkMode]);
 
   const clearSessionState = useCallback(() => {
@@ -107,7 +119,7 @@ export function WorkspaceProvider({ children }) {
     setHistoryOpen(false);
     setMobileSidebarOpen(false);
     setSaveState('idle');
-    clearLegacyBriefStorage();
+    setPendingLocalBriefs([]);
   }, []);
 
   const handlePossibleAuthError = useCallback(
@@ -134,7 +146,6 @@ export function WorkspaceProvider({ children }) {
   // Boot: check backend health + restore authenticated HttpOnly session
   useEffect(() => {
     let mounted = true;
-    clearLegacyBriefStorage();
 
     (async () => {
       const [status, currentUser] = await Promise.all([
@@ -146,6 +157,7 @@ export function WorkspaceProvider({ children }) {
 
       if (currentUser) {
         setUser(currentUser);
+        setPendingLocalBriefs(readPendingLocalBriefs());
         try {
           const items = await fetchBriefsApi(MAX_SAVED_BRIEFS);
           if (mounted) {
@@ -177,6 +189,8 @@ export function WorkspaceProvider({ children }) {
     async ({ email, password }) => {
       const signedInUser = await loginUser({ email, password });
       setUser(signedInUser);
+      setPendingLocalBriefs(readPendingLocalBriefs());
+      setLocalMigrationDismissed(false);
       await loadUserBriefs();
       fetchApiHealth().then(setHealth);
       toast.success(`Welcome back, ${signedInUser.name}!`);
@@ -189,6 +203,8 @@ export function WorkspaceProvider({ children }) {
     async ({ name, email, password }) => {
       const createdUser = await registerUser({ name, email, password });
       setUser(createdUser);
+      setPendingLocalBriefs(readPendingLocalBriefs());
+      setLocalMigrationDismissed(false);
       await loadUserBriefs();
       fetchApiHealth().then(setHealth);
       toast.success(`Account created! Welcome, ${createdUser.name}.`);
@@ -196,6 +212,48 @@ export function WorkspaceProvider({ children }) {
     },
     [loadUserBriefs]
   );
+
+  const importLocalBriefs = useCallback(async () => {
+    const localItems = readPendingLocalBriefs();
+    if (localItems.length === 0) {
+      setPendingLocalBriefs([]);
+      return { importedCount: 0, skippedCount: 0 };
+    }
+    setIsImportingLocal(true);
+    try {
+      const res = await importLocalBriefsApi(localItems);
+      await loadUserBriefs();
+      // Only remove local briefs key after backend confirmed import
+      try {
+        localStorage.removeItem(STORAGE_KEYS.BRIEFS);
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_ID);
+      } catch {
+        // Ignore
+      }
+      setPendingLocalBriefs([]);
+      if (res.importedCount > 0) {
+        toast.success(
+          `Imported ${res.importedCount} local brief(s) into PostgreSQL${
+            res.skippedCount > 0 ? ` (${res.skippedCount} duplicate skipped)` : ''
+          }.`
+        );
+      } else {
+        toast.info(
+          `All ${res.skippedCount} local brief(s) already existed in your workspace.`
+        );
+      }
+      return res;
+    } catch (err) {
+      toast.error(err?.message || 'Failed to import local briefs.');
+      throw err;
+    } finally {
+      setIsImportingLocal(false);
+    }
+  }, [loadUserBriefs]);
+
+  const dismissLocalMigration = useCallback(() => {
+    setLocalMigrationDismissed(true);
+  }, []);
 
   const logout = useCallback(async () => {
     try {
@@ -448,6 +506,7 @@ export function WorkspaceProvider({ children }) {
       darkMode,
       toggleDarkMode,
       user,
+      setUser,
       authLoading,
       login,
       register,
@@ -460,6 +519,11 @@ export function WorkspaceProvider({ children }) {
       deleteBrief,
       updateBrief,
       resolveQuestion,
+      pendingLocalBriefs,
+      localMigrationDismissed,
+      isImportingLocal,
+      importLocalBriefs,
+      dismissLocalMigration,
       health,
       isAnalyzing,
       pipelineStage,
@@ -495,6 +559,11 @@ export function WorkspaceProvider({ children }) {
       deleteBrief,
       updateBrief,
       resolveQuestion,
+      pendingLocalBriefs,
+      localMigrationDismissed,
+      isImportingLocal,
+      importLocalBriefs,
+      dismissLocalMigration,
       health,
       isAnalyzing,
       pipelineStage,

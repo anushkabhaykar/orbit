@@ -7,6 +7,7 @@ import {
   Moon,
   Plus,
   Printer,
+  Shield,
   Sun,
 } from 'lucide-react';
 import Button from './ui/Button.jsx';
@@ -48,6 +49,7 @@ export default function Navbar({
   onToggleDark,
   onOpenHistory,
   onOpenEngineInfo,
+  onOpenAdmin,
   onNewRequest,
   onExportPdf,
   onPrint,
@@ -162,6 +164,18 @@ export default function Navbar({
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={darkMode ? 'Light mode' : 'Dark mode'}
           />
+
+          {user?.role === 'admin' && onOpenAdmin && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Shield}
+              onClick={onOpenAdmin}
+              title="Open ORBIT Admin Portal"
+            >
+              <span className={styles.labelDesktop}>Admin</span>
+            </Button>
+          )}
 
           {showNewButton && (
             <Button
