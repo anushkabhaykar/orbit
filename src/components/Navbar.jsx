@@ -2,6 +2,7 @@ import React from 'react';
 import {
   FileDown,
   History,
+  LogOut,
   Menu,
   Moon,
   Plus,
@@ -40,6 +41,7 @@ export function OrbitLogo({ className = '' }) {
 
 export default function Navbar({
   health,
+  user,
   activeBrief,
   savedCount = 0,
   darkMode = false,
@@ -49,6 +51,7 @@ export default function Navbar({
   onNewRequest,
   onExportPdf,
   onPrint,
+  onLogout,
   onToggleMobileMenu,
   showSidebarToggle = false,
   showNewButton = true,
@@ -168,6 +171,19 @@ export default function Navbar({
               onClick={onNewRequest}
             >
               <span className={styles.labelDesktop}>New Request</span>
+            </Button>
+          )}
+
+          {user && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={LogOut}
+              onClick={onLogout}
+              title={`Signed in as ${user.email}`}
+              aria-label={`Sign out (${user.email})`}
+            >
+              <span className={styles.labelDesktop}>Sign Out</span>
             </Button>
           )}
         </div>

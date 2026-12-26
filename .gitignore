@@ -6,3 +6,10 @@ dist/
 .vercel/
 *.log
 .DS_Store
+
+# Python
+python_service/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

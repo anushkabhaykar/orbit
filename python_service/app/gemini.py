@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import base64
+import json
+import re
+import uuid
+from typing import Optional
+
+import httpx
+
+from .analyzer import (
+    compute_clarity_score,
+    enforce_quote_verification,
+    utc_now_iso,
+)
+from .config import Settings
+from .schemas import ALLOWED_IMAGE_TYPES, Brief, PipelineStep
+
+_DATA_URL_RE = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.*)$", re.DOTALL)
+
+_SYSTEM_PROMPT = """You are ORBIT, a Zero-Assumption Requirement Clarification Engine.
+Extract requirements STRICTLY from the provided client message or screenshot.
+Never invent budget, deadlines, features, pages, hosting, revisions, or acceptance criteria.
+Every non-empty "quote" MUST be copied verbatim from the source text (or extracted OCR text).
+Return strict JSON matching this exact shape:
+{
+  "title": "short title",
+  "rawText": "original text or faithful OCR transcription",
+  "summary": "2 sentence neutral summary",
+  "vagueTerms": [{"phrase": "...", "reason": "...", "suggestion": "..."}],
+  "dimensions": [
+    {
+      "id": "dim-channel", "name": "Channel", "status": "confirmed|unclear|missing",
+      "confidence": 0-100, "extractedValue": "...", "quote": "...", "reasoning": "..."
+    }
+  ],
+  "briefSections": [{"id": "sec-overview", "title": "...", "content": "markdown"}],
+  "deliverables": [{"id": "del-1", "title": "...", "category": "Discovery|Design|Frontend|Backend|Integration|Content|QA|Launch", "owner": "...", "done": false, "sourceQuote": "..."}],
+  "questions": [{"id": "q-1", "priority": "high|medium|low", "dimension": "...", "text": "...", "whyItMatters": "...", "answer": "", "status": "open"}]
+}
+Include ALL 10 dimensions in exact order:
+Channel, Pages / Screens, Required Features, Design Expectations, Content Provider, Budget Range, Deadline, Hosting & Domain, Revisions, Acceptance Criteria."""
+
+
+def _decode_image(image_base64: str, declared_mime: Optional[str], max_bytes: int) -> tuple[str, str]:
+    match = _DATA_URL_RE.match(image_base64.strip())
+    if match:
+        mime = match.group(1).lower()
+        raw_b64 = match.group(2).strip()
+    else:
+        mime = (declared_mime or "").lower()
+        raw_b64 = image_base64.strip()
+
+    if mime not in ALLOWED_IMAGE_TYPES:
+        raise ValueError("Unsupported image format. Upload PNG, JPG, WebP, or GIF.")
+
+    try:
+        decoded = base64.b64decode(raw_b64, validate=True)
+    except Exception as exc:
+        raise ValueError("Invalid base64 image payload.") from exc
+
+    if len(decoded) > max_bytes:
+        raise ValueError(f"Screenshot exceeds {max_bytes // (1024 * 1024)} MB limit.")
+
+    return mime, base64.b64encode(decoded).decode("ascii")
+
+
+def _extract_json_object(text: str) -> dict:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned)
+
+
+async def run_gemini_analysis(
+    settings: Settings,
+    raw_text: str,
+    channel: str,
+    project_hint: str = "",
+    image_base64: Optional[str] = None,
+    image_mime_type: Optional[str] = None,
+) -> Brief:
+    if not settings.gemini_configured:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+    parts: list[dict] = [
+        {
+            "text": (
+                f"{_SYSTEM_PROMPT}\n\n"
+                f"Source Channel: {channel}\n"
+                f"Project Hint: {project_hint or '(none)'}\n"
+                f"Client Message:\n{raw_text or '(Extract verbatim text from the attached screenshot.)'}"
+            )
+        }
+    ]
+
+    if image_base64:
+        mime, clean_b64 = _decode_image(image_base64, image_mime_type, settings.max_image_bytes)
+        parts.append({"inlineData": {"mimeType": mime, "data": clean_b64}})
+
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent"
+    payload = {
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        response = await client.post(
+            endpoint,
+            headers={"x-goog-api-key": settings.gemini_api_key},
+            json=payload,
+        )
+        if response.status_code >= 400:
+            raise RuntimeError(f"Gemini API returned HTTP {response.status_code}.")
+        body = response.json()
+
+    candidates = body.get("candidates") or []
+    if not candidates:
+        raise RuntimeError("Gemini API returned no analysis candidates.")
+    text_out = "".join(
+        p.get("text", "")
+        for p in ((candidates[0].get("content") or {}).get("parts") or [])
+        if isinstance(p, dict)
+    )
+    data = _extract_json_object(text_out)
+    now = utc_now_iso()
+    source_text = (raw_text or data.get("rawText") or "").strip()
+
+    brief = Brief(
+        id=f"brief-{uuid.uuid4().hex[:16]}",
+        title=(project_hint or data.get("title") or "Untitled Project Brief").strip()[:200],
+        channel=channel,
+        engineMode="gemini",
+        clarityScore=0,
+        createdAt=now,
+        updatedAt=now,
+        rawText=source_text,
+        summary=(data.get("summary") or "").strip(),
+        vagueTerms=data.get("vagueTerms") or [],
+        dimensions=data.get("dimensions") or [],
+        briefSections=data.get("briefSections") or [],
+        deliverables=data.get("deliverables") or [],
+        questions=data.get("questions") or [],
+        pipelineTrace=[
+            PipelineStep(step="01 Input Capture", status="ok", detail=f"Captured input from {channel}."),
+            PipelineStep(step="02 Gemini Extraction", status="ok", detail=f"Extracted structured requirements with {settings.gemini_model}."),
+        ],
+    )
+
+    if len(brief.dimensions) != 10:
+        raise RuntimeError("Gemini output did not return all 10 ORBIT dimensions.")
+
+    verified, adjusted = enforce_quote_verification(brief)
+    next_trace = [
+        *verified.pipelineTrace,
+        PipelineStep(
+            step="03 Ambiguity Scan",
+            status="adjusted" if verified.vagueTerms else "ok",
+            detail=f"Identified {len(verified.vagueTerms)} vague phrase(s).",
+        ),
+        PipelineStep(
+            step="04 Quote Verification",
+            status="adjusted" if adjusted else "ok",
+            detail=(
+                f"Downgraded {adjusted} unverified quote(s) under Zero-Assumption rules."
+                if adjusted
+                else "All extracted quotes verified verbatim against source text."
+            ),
+        ),
+        PipelineStep(
+            step="05 Brief Synthesis",
+            status="ok",
+            detail=f"Final clarity score: {compute_clarity_score(verified.dimensions, verified.questions)}%.",
+        ),
+    ]
+    return verified.model_copy(update={"pipelineTrace": next_trace})

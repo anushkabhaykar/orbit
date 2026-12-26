@@ -1,15 +1,15 @@
 @echo off
-title ORBIT - Brief Clarity Engine
+setlocal
+title ORBIT - Full Stack Launcher
 cd /d "%~dp0"
 
-if "%~1"=="--open-chrome" goto :open_chrome
-
 echo.
 echo       =============================================
-echo         ORBIT - Turning Vision into Reality
+echo         ORBIT - Brief Clarity Engine (Full Stack)
 echo       =============================================
 echo.
 
+REM 1. Ensure Node.js is available
 where node >nul 2>nul
 if %errorlevel% neq 0 (
     echo   [ERROR] Node.js is not installed or not in PATH.
@@ -19,8 +19,31 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
+REM 2. Ensure psql is discoverable for this session (D:\postgre\bin fallback)
+where psql >nul 2>nul
+if %errorlevel% neq 0 (
+    if exist "D:\postgre\bin\psql.exe" (
+        set "PATH=%PATH%;D:\postgre\bin"
+    )
+)
+
+REM 3. Check PostgreSQL readiness (if pg_isready is available)
+where pg_isready >nul 2>nul
+if %errorlevel% equ 0 (
+    pg_isready -h 127.0.0.1 -p 5432 >nul 2>nul
+    if %errorlevel% neq 0 (
+        echo   [ERROR] PostgreSQL is not accepting connections on 127.0.0.1:5432.
+        echo   Start the Windows service ^(e.g. postgresql-x64-19^) and re-run ./s.bat.
+        echo.
+        pause
+        exit /b 1
+    )
+    echo   [OK] PostgreSQL is running on 127.0.0.1:5432
+)
+
+REM 4. Install Node.js dependencies (first run)
 if not exist "node_modules\" (
-    echo   [1/2] Installing dependencies ^(first run^)...
+    echo   [1/4] Installing Node.js dependencies ^(first run^)...
     call npm install
     if %errorlevel% neq 0 (
         echo.
@@ -28,42 +51,80 @@ if not exist "node_modules\" (
         pause
         exit /b 1
     )
-    echo.
 )
 
-echo.
-echo       Frontend : http://localhost:5173 ^(opening in Chrome^)
-echo       Press Ctrl+C in this window to stop the dev server.
-echo.
+REM 5. Set up Python virtual environment & packages (first run)
+if not exist "python_service\.venv\Scripts\python.exe" (
+    echo   [2/4] Creating Python virtual environment ^(first run^)...
+    where python >nul 2>nul
+    if %errorlevel% neq 0 (
+        echo   [ERROR] Python 3.12+ is not installed or not in PATH.
+        pause
+        exit /b 1
+    )
+    python -m venv python_service\.venv
+    if %errorlevel% neq 0 (
+        echo   [ERROR] Could not create python_service\.venv
+        pause
+        exit /b 1
+    )
+    echo   [2/4] Installing Python FastAPI dependencies...
+    python_service\.venv\Scripts\python.exe -m pip install -r python_service\requirements.txt
+    if %errorlevel% neq 0 (
+        echo   [ERROR] Failed to install Python dependencies.
+        pause
+        exit /b 1
+    )
+)
 
-start "" /b cmd /c ""%~f0" --open-chrome"
+REM 6. Ensure .env exists with a generated INTERNAL_API_KEY
+if not exist ".env" (
+    echo   [3/4] Generating .env with a random 256-bit INTERNAL_API_KEY...
+    call npm run env:init
+    if %errorlevel% neq 0 (
+        echo   [ERROR] Could not generate .env file.
+        pause
+        exit /b 1
+    )
+)
 
-call npm run dev
+REM 7. Verify DATABASE_URL password placeholder has been replaced
+findstr /C:"CHANGE_ME_STRONG_PASSWORD" ".env" >nul 2>nul
+if %errorlevel% equ 0 (
+    echo.
+    echo   [ACTION REQUIRED] Set your PostgreSQL password before starting:
+    echo.
+    echo   1. Create the least-privilege orbit_app role and orbit database:
+    echo      psql -U postgres -h localhost -p 5432 -v orbit_app_password="YOUR_STRONG_PASSWORD" -f server/scripts/setup-db.sql
+    echo.
+    echo   2. Open .env and replace CHANGE_ME_STRONG_PASSWORD in DATABASE_URL
+    echo      with that same password.
+    echo.
+    echo   3. Re-run ./s.bat
+    echo.
+    pause
+    exit /b 1
+)
+
+REM 8. Run PostgreSQL schema migrations
+echo   [4/4] Checking PostgreSQL migrations...
+call npm run db:migrate
 if %errorlevel% neq 0 (
     echo.
-    echo   [ERROR] Server stopped unexpectedly.
+    echo   [ERROR] PostgreSQL migration failed.
+    echo   Verify DATABASE_URL in .env matches the orbit_app role password
+    echo   created by server/scripts/setup-db.sql, then re-run ./s.bat.
+    echo.
+    pause
+    exit /b 1
+)
+
+REM 9. Launch Python FastAPI + Node.js API + Vite Frontend together
+echo.
+node server/scripts/dev-all.js %*
+if %errorlevel% neq 0 (
+    echo.
+    echo   [ERROR] ORBIT stopped unexpectedly.
     pause
 )
 exit /b %errorlevel%
-
-:open_chrome
-ping -n 5 127.0.0.1 >nul
-if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" goto :launch_pf
-if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" goto :launch_pf86
-if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" goto :launch_local
-
-start "" chrome "http://localhost:5173"
-if errorlevel 1 start "" "http://localhost:5173"
-exit /b 0
-
-:launch_pf
-start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0
-
-:launch_pf86
-start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0
-
-:launch_local
-start "" "%LocalAppData%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0

@@ -1,0 +1,127 @@
+import { z } from 'zod';
+
+export const ALLOWED_CHANNELS = ['WhatsApp', 'Email', 'Slack', 'Teams', 'Notes'];
+export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+export const RegisterSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Name must be at least 2 characters.')
+    .max(120, 'Name cannot exceed 120 characters.'),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid email address.')
+    .max(254, 'Email address is too long.'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long.')
+    .max(128, 'Password cannot exceed 128 characters.'),
+});
+
+export const LoginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid email address.')
+    .max(254),
+  password: z.string().min(1, 'Password is required.').max(128),
+});
+
+export const BriefIdSchema = z
+  .string()
+  .trim()
+  .min(4)
+  .max(100)
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid brief identifier.');
+
+export const QuestionIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid question identifier.');
+
+export const AnalyzeRequestSchema = z
+  .object({
+    rawText: z.string().max(15000).optional().default(''),
+    channel: z.enum(ALLOWED_CHANNELS).optional().default('WhatsApp'),
+    projectHint: z.string().trim().max(160).optional().default(''),
+    imageBase64: z.string().max(7_500_000).optional(),
+    imageMimeType: z.enum(ALLOWED_IMAGE_TYPES).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const trimmed = data.rawText.trim();
+    if (!data.imageBase64 && trimmed.length < 5) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rawText'],
+        message: 'Please enter at least 5 characters so ORBIT can analyze the request.',
+      });
+    }
+    if (data.imageBase64 && !data.imageMimeType && !data.imageBase64.startsWith('data:image/')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['imageMimeType'],
+        message: 'Unsupported or missing image MIME type.',
+      });
+    }
+  });
+
+export const DimensionSchema = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(120),
+  status: z.enum(['confirmed', 'unclear', 'missing']),
+  confidence: z.number().int().min(0).max(100),
+  extractedValue: z.string().max(2000),
+  quote: z.string().max(500).optional().default(''),
+  reasoning: z.string().max(1000).optional().default(''),
+});
+
+export const BriefSectionSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(200),
+  content: z.string().max(12000).optional().default(''),
+});
+
+export const DeliverableSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(400),
+  category: z.string().min(1).max(60).optional().default('General'),
+  owner: z.string().min(1).max(80).optional().default('PM + Client'),
+  done: z.boolean().optional().default(false),
+  sourceQuote: z.string().max(500).optional().default(''),
+});
+
+export const QuestionSchema = z.object({
+  id: z.string().min(1).max(120),
+  priority: z.enum(['high', 'medium', 'low']),
+  dimension: z.string().max(120).optional().default(''),
+  text: z.string().min(1).max(1000),
+  whyItMatters: z.string().max(1000).optional().default(''),
+  answer: z.string().max(2000).optional().default(''),
+  status: z.enum(['open', 'resolved', 'deferred']).optional().default('open'),
+  resolvedAt: z.string().max(64).nullable().optional(),
+});
+
+export const BriefPatchSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    summary: z.string().max(5000).optional(),
+    briefSections: z.array(BriefSectionSchema).max(50).optional(),
+    deliverables: z.array(DeliverableSchema).max(150).optional(),
+    questions: z.array(QuestionSchema).max(100).optional(),
+    dimensions: z.array(DimensionSchema).length(10).optional(),
+    clarityScore: z.number().min(0).max(100).optional(),
+  })
+  .refine((obj) => Object.keys(obj).length > 0, {
+    message: 'At least one updatable brief field must be provided.',
+  });
+
+export const ResolveQuestionSchema = z.object({
+  answer: z.string().max(2000).optional().default(''),
+  status: z.enum(['resolved', 'open', 'deferred']).optional(),
+});

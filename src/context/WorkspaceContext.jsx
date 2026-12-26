@@ -13,11 +13,14 @@ import {
   analyzeProjectRequest,
   deleteBriefApi,
   fetchApiHealth,
-  loadBriefsFromStorage,
+  fetchBriefsApi,
+  fetchCurrentUser,
+  loginUser,
+  logoutUser,
   patchBriefApi,
-  saveBriefsToStorage,
+  registerUser,
+  resolveQuestionApi,
 } from '../services/apiClient.js';
-import { resolveQuestionAnalysis } from '../utils/questionResolver.js';
 import { validateRequestInput } from '../utils/validators.js';
 import { exportBriefToPdf, triggerPrintView } from '../utils/pdfExporter.js';
 
@@ -34,21 +37,28 @@ function getInitialTheme() {
   }
 }
 
+function clearLegacyBriefStorage() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.BRIEFS);
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_ID);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function WorkspaceProvider({ children }) {
   const [darkMode, setDarkMode] = useState(getInitialTheme);
-  const [briefs, setBriefs] = useState(() => loadBriefsFromStorage());
-  const [activeBriefId, setActiveBriefId] = useState(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.ACTIVE_ID) || null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [briefs, setBriefs] = useState([]);
+  const [activeBriefId, setActiveBriefId] = useState(null);
   const [health, setHealth] = useState({
-    ok: true,
+    ok: false,
     online: false,
+    storage: 'postgres',
+    postgres: 'unavailable',
+    python: 'unavailable',
     geminiConfigured: false,
-    storage: 'local',
     mode: 'rule-based',
   });
 
@@ -72,7 +82,7 @@ export function WorkspaceProvider({ children }) {
   });
 
   // Auto-save indicator
-  const [saveState, setSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved'
+  const [saveState, setSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const saveTimerRef = useRef(null);
   const stageTimersRef = useRef([]);
 
@@ -86,41 +96,117 @@ export function WorkspaceProvider({ children }) {
     }
   }, [darkMode]);
 
-  // Persist briefs in localStorage
-  useEffect(() => {
-    saveBriefsToStorage(briefs);
-  }, [briefs]);
-
-  // Persist activeBriefId
-  useEffect(() => {
-    try {
-      if (activeBriefId) {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_ID, activeBriefId);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.ACTIVE_ID);
-      }
-    } catch {
-      // Ignore storage errors
+  const clearSessionState = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
-  }, [activeBriefId]);
+    setUser(null);
+    setBriefs([]);
+    setActiveBriefId(null);
+    setHistoryOpen(false);
+    setMobileSidebarOpen(false);
+    setSaveState('idle');
+    clearLegacyBriefStorage();
+  }, []);
 
-  // Check API health once on mount
+  const handlePossibleAuthError = useCallback(
+    (err) => {
+      if (err?.status === 401) {
+        clearSessionState();
+        toast.info('Your session expired. Please sign in again.');
+        return true;
+      }
+      return false;
+    },
+    [clearSessionState]
+  );
+
+  const loadUserBriefs = useCallback(async () => {
+    const items = await fetchBriefsApi(MAX_SAVED_BRIEFS);
+    setBriefs(items);
+    setActiveBriefId((prev) =>
+      prev && items.some((b) => b.id === prev) ? prev : items[0]?.id || null
+    );
+    return items;
+  }, []);
+
+  // Boot: check backend health + restore authenticated HttpOnly session
   useEffect(() => {
     let mounted = true;
-    fetchApiHealth().then((status) => {
-      if (mounted) setHealth(status);
-    });
+    clearLegacyBriefStorage();
+
+    (async () => {
+      const [status, currentUser] = await Promise.all([
+        fetchApiHealth(),
+        fetchCurrentUser().catch(() => null),
+      ]);
+      if (!mounted) return;
+      setHealth(status);
+
+      if (currentUser) {
+        setUser(currentUser);
+        try {
+          const items = await fetchBriefsApi(MAX_SAVED_BRIEFS);
+          if (mounted) {
+            setBriefs(items);
+            setActiveBriefId(items[0]?.id || null);
+          }
+        } catch (err) {
+          if (mounted && err?.status === 401) {
+            clearSessionState();
+          }
+        }
+      }
+      if (mounted) setAuthLoading(false);
+    })();
+
     return () => {
       mounted = false;
       stageTimersRef.current.forEach(clearTimeout);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, []);
+  }, [clearSessionState]);
 
   const activeBrief = useMemo(
     () => briefs.find((b) => b.id === activeBriefId) || null,
     [briefs, activeBriefId]
   );
+
+  const login = useCallback(
+    async ({ email, password }) => {
+      const signedInUser = await loginUser({ email, password });
+      setUser(signedInUser);
+      await loadUserBriefs();
+      fetchApiHealth().then(setHealth);
+      toast.success(`Welcome back, ${signedInUser.name}!`);
+      return signedInUser;
+    },
+    [loadUserBriefs]
+  );
+
+  const register = useCallback(
+    async ({ name, email, password }) => {
+      const createdUser = await registerUser({ name, email, password });
+      setUser(createdUser);
+      await loadUserBriefs();
+      fetchApiHealth().then(setHealth);
+      toast.success(`Account created! Welcome, ${createdUser.name}.`);
+      return createdUser;
+    },
+    [loadUserBriefs]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutUser();
+    } catch {
+      // Clear local session even if server is temporarily unreachable
+    } finally {
+      clearSessionState();
+      toast.info('Signed out securely.');
+    }
+  }, [clearSessionState]);
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => !prev);
@@ -144,62 +230,63 @@ export function WorkspaceProvider({ children }) {
   };
 
   /**
-   * Runs the 5-stage animated analysis pipeline against Axios API (or local mock engine).
+   * Runs the 5-stage analysis pipeline via Node.js API -> Python FastAPI -> PostgreSQL.
    */
-  const runAnalysis = useCallback(async (payload) => {
-    const validationErr = validateRequestInput(payload);
-    if (validationErr) {
-      toast.warning(validationErr);
-      return { ok: false, error: validationErr };
-    }
-
-    clearPipelineTimers();
-    setLastPayload(payload);
-    setPipelineChannel(payload.channel || 'WhatsApp');
-    setPipelineError(null);
-    setPipelineStage(0);
-    setIsAnalyzing(true);
-
-    // Smooth visual stage progression
-    PIPELINE_STAGES.slice(1).forEach((_, i) => {
-      const timer = setTimeout(() => {
-        setPipelineStage(i + 1);
-      }, (i + 1) * 340);
-      stageTimersRef.current.push(timer);
-    });
-
-    try {
-      const [result] = await Promise.all([
-        analyzeProjectRequest(payload),
-        new Promise((resolve) => setTimeout(resolve, 1650)),
-      ]);
+  const runAnalysis = useCallback(
+    async (payload) => {
+      const validationErr = validateRequestInput(payload);
+      if (validationErr) {
+        toast.warning(validationErr);
+        return { ok: false, error: validationErr };
+      }
 
       clearPipelineTimers();
-      setPipelineStage(PIPELINE_STAGES.length);
+      setLastPayload(payload);
+      setPipelineChannel(payload.channel || 'WhatsApp');
+      setPipelineError(null);
+      setPipelineStage(0);
+      setIsAnalyzing(true);
 
-      const newBrief = result.brief;
-      setBriefs((prev) => {
-        const filtered = prev.filter((item) => item.id !== newBrief.id);
-        return [newBrief, ...filtered].slice(0, MAX_SAVED_BRIEFS);
+      PIPELINE_STAGES.slice(1).forEach((_, i) => {
+        const timer = setTimeout(() => {
+          setPipelineStage(i + 1);
+        }, (i + 1) * 340);
+        stageTimersRef.current.push(timer);
       });
-      setActiveBriefId(newBrief.id);
-      setIsAnalyzing(false);
 
-      toast.success(
-        result.source === 'api'
-          ? 'Analysis complete & synced with server.'
-          : 'Analysis complete (Zero-Assumption Engine).'
-      );
+      try {
+        const [result] = await Promise.all([
+          analyzeProjectRequest(payload),
+          new Promise((resolve) => setTimeout(resolve, 1200)),
+        ]);
 
-      return { ok: true, brief: newBrief };
-    } catch (err) {
-      clearPipelineTimers();
-      const message = err?.message || 'Unable to analyze this request.';
-      setPipelineError(message);
-      toast.error(message);
-      return { ok: false, error: message };
-    }
-  }, []);
+        clearPipelineTimers();
+        setPipelineStage(PIPELINE_STAGES.length);
+
+        const newBrief = result.brief;
+        setBriefs((prev) => {
+          const filtered = prev.filter((item) => item.id !== newBrief.id);
+          return [newBrief, ...filtered].slice(0, MAX_SAVED_BRIEFS);
+        });
+        setActiveBriefId(newBrief.id);
+        setIsAnalyzing(false);
+
+        toast.success('Analysis complete & saved to PostgreSQL.');
+        return { ok: true, brief: newBrief };
+      } catch (err) {
+        clearPipelineTimers();
+        if (handlePossibleAuthError(err)) {
+          setIsAnalyzing(false);
+          return { ok: false, error: err.message };
+        }
+        const message = err?.message || 'Unable to analyze this request.';
+        setPipelineError(message);
+        toast.error(message);
+        return { ok: false, error: message };
+      }
+    },
+    [handlePossibleAuthError]
+  );
 
   const retryLastAnalysis = useCallback(() => {
     if (lastPayload) {
@@ -215,73 +302,97 @@ export function WorkspaceProvider({ children }) {
   }, []);
 
   /**
-   * Updates the active brief locally immediately + debounces remote PATCH + flashes auto-save state.
+   * Updates the active brief optimistically and persists changes via debounced PATCH to PostgreSQL.
    */
-  const updateBrief = useCallback((briefId, updater) => {
-    setSaveState('saving');
-    let nextRecord = null;
+  const updateBrief = useCallback(
+    (briefId, updater) => {
+      setSaveState('saving');
+      let nextRecord = null;
 
-    setBriefs((prev) =>
-      prev.map((item) => {
-        if (item.id !== briefId) return item;
-        const patch = typeof updater === 'function' ? updater(item) : updater;
-        nextRecord = {
-          ...item,
-          ...patch,
-          updatedAt: new Date().toISOString(),
-        };
-        return nextRecord;
-      })
-    );
+      setBriefs((prev) =>
+        prev.map((item) => {
+          if (item.id !== briefId) return item;
+          const patch = typeof updater === 'function' ? updater(item) : updater;
+          nextRecord = {
+            ...item,
+            ...patch,
+            updatedAt: new Date().toISOString(),
+          };
+          return nextRecord;
+        })
+      );
 
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(async () => {
-      if (nextRecord) {
-        await patchBriefApi(briefId, {
-          title: nextRecord.title,
-          summary: nextRecord.summary,
-          briefSections: nextRecord.briefSections,
-          deliverables: nextRecord.deliverables,
-          questions: nextRecord.questions,
-          dimensions: nextRecord.dimensions,
-          clarityScore: nextRecord.clarityScore,
-        });
-      }
-      setSaveState('saved');
-      setTimeout(() => setSaveState('idle'), 1800);
-    }, 500);
-  }, []);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(async () => {
+        if (!nextRecord) {
+          setSaveState('idle');
+          return;
+        }
+        try {
+          const persisted = await patchBriefApi(briefId, {
+            title: nextRecord.title,
+            summary: nextRecord.summary,
+            briefSections: nextRecord.briefSections,
+            deliverables: nextRecord.deliverables,
+            questions: nextRecord.questions,
+            dimensions: nextRecord.dimensions,
+            clarityScore: nextRecord.clarityScore,
+          });
+          if (persisted) {
+            setBriefs((prev) =>
+              prev.map((item) => (item.id === briefId ? persisted : item))
+            );
+          }
+          setSaveState('saved');
+          setTimeout(() => setSaveState('idle'), 1800);
+        } catch (err) {
+          if (!handlePossibleAuthError(err)) {
+            setSaveState('error');
+            toast.error(err?.message || 'Failed to save changes to PostgreSQL.');
+          }
+        }
+      }, 500);
+    },
+    [handlePossibleAuthError]
+  );
 
   /**
-   * Resolves a question via resolveQuestionAnalysis() and updates UI dynamically.
+   * Resolves a question via Python FastAPI engine and saves atomically to PostgreSQL.
    */
   const resolveQuestion = useCallback(
-    (briefId, questionId, resolution) => {
-      const current = briefs.find((b) => b.id === briefId);
-      if (!current) return null;
+    async (briefId, questionId, resolution) => {
+      try {
+        const { updatedBrief, scoreDelta, matchedDimension } =
+          await resolveQuestionApi(briefId, questionId, resolution);
 
-      const { updatedBrief, scoreDelta, matchedDimension } =
-        resolveQuestionAnalysis(current, questionId, resolution);
+        if (updatedBrief) {
+          setBriefs((prev) =>
+            prev.map((item) => (item.id === briefId ? updatedBrief : item))
+          );
+        }
 
-      updateBrief(briefId, updatedBrief);
+        if (resolution.status === 'open') {
+          toast.info('Question reopened and marked for clarification.');
+        } else if (resolution.status === 'deferred') {
+          toast.info('Question deferred for kickoff review.');
+        } else {
+          const deltaText = scoreDelta > 0 ? ` (+${scoreDelta}% clarity)` : '';
+          toast.success(
+            matchedDimension
+              ? `Updated "${matchedDimension}"${deltaText}`
+              : `Answer saved${deltaText}`
+          );
+        }
 
-      if (resolution.status === 'open') {
-        toast.info('Question reopened and marked for clarification.');
-      } else if (resolution.status === 'deferred') {
-        toast.info('Question deferred for kickoff review.');
-      } else {
-        const deltaText =
-          scoreDelta > 0 ? ` (+${scoreDelta}% clarity)` : '';
-        toast.success(
-          matchedDimension
-            ? `Updated "${matchedDimension}"${deltaText}`
-            : `Answer saved${deltaText}`
-        );
+        return { updatedBrief, scoreDelta, matchedDimension };
+      } catch (err) {
+        if (!handlePossibleAuthError(err)) {
+          toast.error(err?.message || 'Could not update question.');
+        }
+        return null;
       }
-
-      return { updatedBrief, scoreDelta, matchedDimension };
     },
-    [briefs, updateBrief]
+    [handlePossibleAuthError]
   );
 
   const selectBrief = useCallback((id) => {
@@ -291,18 +402,24 @@ export function WorkspaceProvider({ children }) {
   }, []);
 
   const deleteBrief = useCallback(
-    (id) => {
-      setBriefs((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        if (activeBriefId === id) {
-          setActiveBriefId(next[0]?.id || null);
+    async (id) => {
+      try {
+        await deleteBriefApi(id);
+        setBriefs((prev) => {
+          const next = prev.filter((item) => item.id !== id);
+          if (activeBriefId === id) {
+            setActiveBriefId(next[0]?.id || null);
+          }
+          return next;
+        });
+        toast.success('Deleted brief from PostgreSQL.');
+      } catch (err) {
+        if (!handlePossibleAuthError(err)) {
+          toast.error(err?.message || 'Could not delete brief.');
         }
-        return next;
-      });
-      deleteBriefApi(id);
-      toast.success('Removed analysis from history.');
+      }
     },
-    [activeBriefId]
+    [activeBriefId, handlePossibleAuthError]
   );
 
   const exportActivePdf = useCallback(
@@ -330,6 +447,11 @@ export function WorkspaceProvider({ children }) {
     () => ({
       darkMode,
       toggleDarkMode,
+      user,
+      authLoading,
+      login,
+      register,
+      logout,
       briefs,
       activeBrief,
       activeBriefId,
@@ -361,6 +483,11 @@ export function WorkspaceProvider({ children }) {
     [
       darkMode,
       toggleDarkMode,
+      user,
+      authLoading,
+      login,
+      register,
+      logout,
       briefs,
       activeBrief,
       activeBriefId,

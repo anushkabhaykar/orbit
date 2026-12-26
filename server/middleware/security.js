@@ -1,0 +1,173 @@
+import helmet from 'helmet';
+import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
+import { hashSessionToken } from '../lib/crypto.js';
+
+export function createHelmetMiddleware() {
+  return helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+        objectSrc: ["'none'"],
+      },
+    },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  });
+}
+
+export function createCorsMiddleware(config) {
+  const allowed = new Set(config.corsOrigins);
+  return cors({
+    origin(origin, callback) {
+      // Allow non-browser requests (curl, server-to-server, same-origin proxy)
+      if (!origin) return callback(null, true);
+      if (allowed.has(origin)) return callback(null, true);
+      return callback(null, false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Accept'],
+  });
+}
+
+export function createCsrfOriginGuard(config) {
+  const allowed = new Set(config.corsOrigins);
+  const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+  return (req, res, next) => {
+    if (!unsafeMethods.has(req.method)) return next();
+
+    const origin = req.headers.origin;
+    if (!origin) return next();
+
+    // Allow explicit allowlisted origins
+    if (allowed.has(origin)) return next();
+
+    // Allow exact same-origin requests behind Vite dev proxy or reverse proxy
+    const host = req.get('host');
+    if (host) {
+      try {
+        const originUrl = new URL(origin);
+        if (originUrl.host === host) return next();
+      } catch {
+        // Malformed origin rejected below
+      }
+    }
+
+    return res.status(403).json({
+      error: 'Cross-origin state-changing request rejected.',
+    });
+  };
+}
+
+export function createRateLimiters() {
+  const common = {
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+  };
+
+  return {
+    apiLimiter: rateLimit({
+      ...common,
+      windowMs: 15 * 60 * 1000,
+      max: 300,
+      message: { error: 'Too many requests. Please slow down and try again shortly.' },
+    }),
+    authLimiter: rateLimit({
+      ...common,
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      message: { error: 'Too many authentication attempts. Please wait 15 minutes and try again.' },
+    }),
+    analyzeLimiter: rateLimit({
+      ...common,
+      windowMs: 15 * 60 * 1000,
+      max: 30,
+      message: { error: 'Analysis rate limit reached. Please wait a few minutes and try again.' },
+    }),
+  };
+}
+
+export function createRequireAuth(db, config) {
+  return async (req, res, next) => {
+    try {
+      const rawToken = req.cookies?.[config.sessionCookieName];
+      if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 20) {
+        return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      }
+
+      const tokenHash = hashSessionToken(rawToken);
+      const { rows } = await db.query(
+        `SELECT s.id AS session_id, s.user_id, u.name, u.email, u.created_at
+         FROM sessions s
+         INNER JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > NOW()`,
+        [tokenHash]
+      );
+
+      if (rows.length === 0) {
+        res.clearCookie(config.sessionCookieName, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: config.sessionCookieSecure,
+          path: '/',
+        });
+        return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      }
+
+      const row = rows[0];
+      req.sessionId = row.session_id;
+      req.user = {
+        id: row.user_id,
+        name: row.name,
+        email: row.email,
+        createdAt: new Date(row.created_at).toISOString(),
+      };
+
+      // Best-effort sliding touch (non-blocking)
+      db.query(
+        'UPDATE sessions SET last_seen_at = NOW() WHERE id = $1 AND last_seen_at < NOW() - INTERVAL \'5 minutes\'',
+        [row.session_id]
+      ).catch(() => {});
+
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+export function notFoundHandler(_req, res) {
+  res.status(404).json({ error: 'API endpoint not found.' });
+}
+
+export function errorHandler(err, _req, res, _next) {
+  // Handle malformed JSON body cleanly
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload is too large.' });
+  }
+
+  const statusCode =
+    Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+      ? err.statusCode
+      : 500;
+
+  if (statusCode >= 500) {
+    console.error('[ORBIT-API]', err?.code || err?.name || 'Error', err?.message || '');
+  }
+
+  const message =
+    statusCode < 500
+      ? err.message
+      : statusCode === 503 || statusCode === 504
+      ? err.message
+      : 'An unexpected server error occurred. Please try again.';
+
+  return res.status(statusCode).json({ error: message });
+}

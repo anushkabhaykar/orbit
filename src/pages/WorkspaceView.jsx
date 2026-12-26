@@ -17,6 +17,7 @@ import DeliverablesView from '../components/DeliverablesView.jsx';
 import QuestionsView from '../components/QuestionsView.jsx';
 import HistoryDrawer from '../components/HistoryDrawer.jsx';
 import EngineInfoModal from '../components/EngineInfoModal.jsx';
+import AuthGate from '../components/AuthGate.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import SkeletonLoader from '../components/ui/SkeletonLoader.jsx';
@@ -33,6 +34,11 @@ export default function WorkspaceView({ mode = 'workspace' }) {
   const {
     darkMode,
     toggleDarkMode,
+    user,
+    authLoading,
+    login,
+    register,
+    logout,
     briefs,
     activeBrief,
     activeBriefId,
@@ -141,6 +147,26 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     [activeBrief?.briefSections, delDone, delTotal, openQCount]
   );
 
+  if (authLoading) {
+    return (
+      <div className={styles.shell} style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
+        <SkeletonLoader variant="cards" count={2} />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthGate
+        health={health}
+        darkMode={darkMode}
+        onToggleDark={toggleDarkMode}
+        onLogin={login}
+        onRegister={register}
+      />
+    );
+  }
+
   return (
     <div className={styles.shell}>
       <a href="#orbit-main" className="skip-link">
@@ -149,6 +175,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
 
       <Navbar
         health={health}
+        user={user}
         activeBrief={showIntake ? null : activeBrief}
         savedCount={briefs.length}
         darkMode={darkMode}
@@ -158,6 +185,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         onNewRequest={handleNewRequest}
         onExportPdf={exportActivePdf}
         onPrint={printCurrentView}
+        onLogout={logout}
         onToggleMobileMenu={() => setMobileSidebarOpen((prev) => !prev)}
         showSidebarToggle
         showNewButton={!showIntake}
@@ -209,9 +237,9 @@ export default function WorkspaceView({ mode = 'workspace' }) {
               {!health?.online && !dismissedOfflineBanner && (
                 <div className={`${styles.bannerSlot} no-print`}>
                   <ValidationBanner
-                    tone="info"
-                    title="Demo Rule Engine Active"
-                    message="Backend API is not connected — running ORBIT's deterministic Zero-Assumption engine with full LocalStorage persistence."
+                    tone="error"
+                    title="Backend Service Degraded"
+                    message={`PostgreSQL: ${health?.postgres || 'unavailable'} · Python Engine: ${health?.python || 'unavailable'}. Some actions may fail until both services are running.`}
                     onDismiss={() => setDismissedOfflineBanner(true)}
                   />
                 </div>
