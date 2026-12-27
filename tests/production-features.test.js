@@ -499,9 +499,19 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
   return { app, db, tokens, versions, auditLogs, approvals, answers, notifications, contradictions };
 }
 
+function startServer(app) {
+  return new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => server.close(resolve));
+}
+
 test('Client Reply Portal enforces token security, triggers resolution, versions, and notifications', async () => {
   const { app, tokens, versions, auditLogs, notifications } = createProdTestEnv();
-  const server = app.listen(0, '127.0.0.1');
+  const server = await startServer(app);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   try {
@@ -600,13 +610,13 @@ test('Client Reply Portal enforces token security, triggers resolution, versions
     const afterExpire = await fetch(`${baseUrl}/api/client-reply/${token}`);
     assert.equal(afterExpire.status, 410);
   } finally {
-    server.close();
+    await closeServer(server);
   }
 });
 
 test('Client portal preserves answer with pending_ai when Python analysis fails', async () => {
   const { app, answers } = createProdTestEnv({ failResolveAi: true });
-  const server = app.listen(0, '127.0.0.1');
+  const server = await startServer(app);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   try {
@@ -635,13 +645,13 @@ test('Client portal preserves answer with pending_ai when Python analysis fails'
     assert.equal(subBody.analysisStatus, 'pending_ai');
     assert.equal(answers[0].answer_text, 'Launch by September 15');
   } finally {
-    server.close();
+    await closeServer(server);
   }
 });
 
 test('Version History, Scope Diff, Contradiction Resolution, and SOW PDF Export work cleanly', async () => {
   const { app, db, contradictions } = createProdTestEnv();
-  const server = app.listen(0, '127.0.0.1');
+  const server = await startServer(app);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   let sowFile = null;
 
@@ -735,6 +745,6 @@ test('Version History, Scope Diff, Contradiction Resolution, and SOW PDF Export 
     if (sowFile && fs.existsSync(path.resolve(process.cwd(), sowFile))) {
       fs.unlinkSync(path.resolve(process.cwd(), sowFile));
     }
-    server.close();
+    await closeServer(server);
   }
 });

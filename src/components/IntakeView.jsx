@@ -160,10 +160,6 @@ export default function IntakeView({
   return (
     <div className={`${styles.wrap} orbit-grid-bg`}>
       <div className={styles.hero}>
-        <div className={styles.eyebrow}>
-          <span className={styles.eyebrowDot} aria-hidden="true" />
-          <span>01 / Zero-Assumption Brief Engine</span>
-        </div>
         <h1 className={styles.heading}>
           Turn vague requests into{' '}
           <span className={styles.accent}>clear briefs.</span>

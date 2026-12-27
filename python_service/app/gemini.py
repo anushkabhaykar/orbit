@@ -65,6 +65,89 @@ def _decode_image(image_base64: str, declared_mime: Optional[str], max_bytes: in
     return mime, base64.b64encode(decoded).decode("ascii")
 
 
+def _sanitize_gemini_payload(data: dict) -> dict:
+    dims = []
+    for idx, d in enumerate(data.get("dimensions") or []):
+        if not isinstance(d, dict):
+            continue
+        status = str(d.get("status") or "missing").lower()
+        if status not in {"confirmed", "unclear", "missing"}:
+            status = "unclear"
+        dims.append(
+            {
+                "id": str(d.get("id") or f"dim-{idx + 1}"),
+                "name": str(d.get("name") or f"Dimension {idx + 1}"),
+                "status": status,
+                "confidence": int(d.get("confidence") if isinstance(d.get("confidence"), (int, float)) else (10 if status == "missing" else 70)),
+                "extractedValue": str(d.get("extractedValue") or "To Be Confirmed"),
+                "quote": str(d.get("quote") or ""),
+                "reasoning": str(d.get("reasoning") or "Assessed from client input."),
+            }
+        )
+
+    sections = [
+        {
+            "id": str(s.get("id") or f"sec-{i + 1}"),
+            "title": str(s.get("title") or "Overview"),
+            "content": str(s.get("content") or ""),
+        }
+        for i, s in enumerate(data.get("briefSections") or [])
+        if isinstance(s, dict)
+    ]
+
+    deliverables = [
+        {
+            "id": str(dl.get("id") or f"del-{i + 1}"),
+            "title": str(dl.get("title") or "Project deliverable"),
+            "category": str(dl.get("category") or "General"),
+            "owner": str(dl.get("owner") or "PM + Client"),
+            "done": bool(dl.get("done", False)),
+            "sourceQuote": str(dl.get("sourceQuote") or ""),
+        }
+        for i, dl in enumerate(data.get("deliverables") or [])
+        if isinstance(dl, dict)
+    ]
+
+    questions = [
+        {
+            "id": str(q.get("id") or f"q-{i + 1}"),
+            "priority": str(q.get("priority") or "medium").lower()
+            if str(q.get("priority") or "medium").lower() in {"high", "medium", "low"}
+            else "medium",
+            "dimension": str(q.get("dimension") or ""),
+            "text": str(q.get("text") or "Clarify requirement details."),
+            "whyItMatters": str(q.get("whyItMatters") or ""),
+            "answer": str(q.get("answer") or ""),
+            "status": str(q.get("status") or "open")
+            if str(q.get("status") or "open") in {"open", "resolved", "deferred"}
+            else "open",
+        }
+        for i, q in enumerate(data.get("questions") or [])
+        if isinstance(q, dict)
+    ]
+
+    vague = [
+        {
+            "phrase": str(v.get("phrase") or ""),
+            "reason": str(v.get("reason") or ""),
+            "suggestion": str(v.get("suggestion") or ""),
+        }
+        for v in (data.get("vagueTerms") or [])
+        if isinstance(v, dict) and v.get("phrase")
+    ]
+
+    return {
+        "title": data.get("title") or "Untitled Project Brief",
+        "rawText": data.get("rawText") or "",
+        "summary": data.get("summary") or "",
+        "vagueTerms": vague,
+        "dimensions": dims,
+        "briefSections": sections,
+        "deliverables": deliverables,
+        "questions": questions,
+    }
+
+
 def _extract_json_object(text: str) -> dict:
     cleaned = text.strip()
     if cleaned.startswith("```"):
@@ -129,7 +212,7 @@ async def run_gemini_analysis(
         for p in ((candidates[0].get("content") or {}).get("parts") or [])
         if isinstance(p, dict)
     )
-    data = _extract_json_object(text_out)
+    data = _sanitize_gemini_payload(_extract_json_object(text_out))
     now = utc_now_iso()
     source_text = (raw_text or data.get("rawText") or "").strip()
 

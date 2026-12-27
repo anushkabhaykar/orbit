@@ -146,7 +146,7 @@ class IngestFileInput(StrictModel):
     filename: str = Field(min_length=1, max_length=260)
     mimeType: str = Field(default="", max_length=120)
     size: int = Field(default=0, ge=0)
-    contentBase64: str = Field(min_length=1)
+    contentBase64: str = Field(default="")
 
 
 class IngestRequest(StrictModel):
