@@ -204,6 +204,82 @@ export default function AdminLoginPage() {
             Sign in with an administrator account to manage ORBIT users, briefs, AI telemetry, and system settings.
           </p>
 
+          {demoAvailable && !import.meta.env.PROD && (
+            <div
+              aria-label="Demo administrator credentials"
+              style={{
+                marginTop: 16,
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-default)',
+                background: 'var(--bg-surface-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    color: 'var(--orbit-500)',
+                  }}
+                >
+                  Demo Admin Credentials
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail(DEV_DEMO_CONFIG.email || 'admin@gmail.com');
+                    setPassword(DEV_DEMO_CONFIG.password || '');
+                    setError(null);
+                  }}
+                  style={{
+                    border: '1px solid var(--border-default)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '3px 8px',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Autofill
+                </button>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gap: 4,
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 12,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Email: </span>
+                  <strong>{DEV_DEMO_CONFIG.email || 'admin@gmail.com'}</strong>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Password: </span>
+                  <strong>{DEV_DEMO_CONFIG.password || 'Configured in .env'}</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div style={{ marginTop: 14 }}>
               <ValidationBanner

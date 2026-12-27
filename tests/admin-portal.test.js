@@ -806,6 +806,12 @@ test('Dev Demo Admin shortcut works only in non-production and never overwrites 
       method: 'POST',
     });
     assert.equal(prodBlocked.status, 403);
+
+    // Frontend AdminLoginPage displays demo credentials card cleanly only in non-production without hardcoding password in src
+    const loginSrc = fs.readFileSync(path.resolve('src/pages/admin/AdminLoginPage.jsx'), 'utf8');
+    assert.match(loginSrc, /Demo Admin Credentials/);
+    assert.match(loginSrc, /!import\.meta\.env\.PROD/);
+    assert.equal(loginSrc.includes('Orbit@12345'), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
