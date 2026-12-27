@@ -133,3 +133,111 @@ def test_extract_sources_and_synthesize_brief_pipeline() -> None:
     assert brief["title"] == "ForestWatch"
     assert len(brief["dimensions"]) == 10
     assert any(s["step"].startswith("00 Multi-Modal") for s in brief["pipelineTrace"])
+
+
+def test_mocked_gemini_valid_malformed_retry_timeout_and_hallucinated_quote(monkeypatch) -> None:
+    import base64
+    import io
+    import json
+    import httpx
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (640, 140), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=22) if hasattr(ImageFont, "load_default") else None
+    draw.text((20, 40), "Build a mobile booking app with budget $4000.", fill=(0, 0, 0), font=font)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    png_b64 = f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+
+    valid_gemini_json = json.dumps({
+        "title": "Booking App",
+        "rawText": "Build a mobile booking app with budget $4000.",
+        "summary": "Mobile booking app with confirmed $4000 budget.",
+        "vagueTerms": [],
+        "dimensions": [
+            {"id": "dim-channel", "name": "Channel", "status": "confirmed", "confidence": 100, "extractedValue": "WhatsApp", "quote": "", "reasoning": "Channel"},
+            {"id": "dim-pages", "name": "Pages / Screens", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+            {"id": "dim-features", "name": "Required Features", "status": "confirmed", "confidence": 90, "extractedValue": "Booking", "quote": "mobile booking app", "reasoning": "Explicit"},
+            {"id": "dim-design", "name": "Design Expectations", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+            {"id": "dim-content", "name": "Content Provider", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+            {"id": "dim-budget", "name": "Budget Range", "status": "confirmed", "confidence": 95, "extractedValue": "$4000", "quote": "budget $4000", "reasoning": "Explicit"},
+            {"id": "dim-deadline", "name": "Deadline", "status": "confirmed", "confidence": 99, "extractedValue": "Next Friday", "quote": "finish by next Friday", "reasoning": "Hallucinated"},
+            {"id": "dim-hosting", "name": "Hosting & Domain", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+            {"id": "dim-revisions", "name": "Revisions", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+            {"id": "dim-acceptance", "name": "Acceptance Criteria", "status": "missing", "confidence": 10, "extractedValue": "To Be Confirmed", "quote": "", "reasoning": "Missing"},
+        ],
+        "briefSections": [{"id": "sec-overview", "title": "Overview", "content": "Booking app brief"}],
+        "deliverables": [{"id": "del-1", "title": "Booking flow", "category": "Frontend", "owner": "Team", "done": False, "sourceQuote": "mobile booking app"}],
+        "questions": [{"id": "q-1", "priority": "high", "dimension": "Pages / Screens", "text": "Which screens?", "whyItMatters": "Scope", "answer": "", "status": "open"}],
+    })
+
+    # Scenario 1 & 2 & 15: Malformed JSON on attempt 1 -> Valid JSON on attempt 2 -> Hallucinated quote downgraded!
+    call_counter = {"n": 0}
+
+    class MockResponse:
+        def __init__(self, status_code: int, body: dict):
+            self.status_code = status_code
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    class MockAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            call_counter["n"] += 1
+            if call_counter["n"] == 1:
+                return MockResponse(200, {"candidates": [{"content": {"parts": [{"text": "NOT VALID JSON {{"}]}}]})
+            return MockResponse(200, {
+                "candidates": [{"content": {"parts": [{"text": f"```json\n{valid_gemini_json}\n```"}]}}],
+                "usageMetadata": {"totalTokenCount": 120},
+            })
+
+    monkeypatch.setenv("GEMINI_API_KEY", "mock-key-not-real")
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    res = client.post(
+        "/internal/analyze",
+        json={"rawText": "Build a mobile booking app with budget $4000.", "channel": "WhatsApp", "imageBase64": png_b64, "imageMimeType": "image/png"},
+        headers=AUTH_HEADERS,
+    )
+    assert res.status_code == 200
+    assert call_counter["n"] == 2
+    b = res.json()
+    assert b["engineMode"] == "gemini"
+    # Hallucinated Deadline quote must be downgraded from confirmed -> unclear!
+    dl = next(d for d in b["dimensions"] if d["name"] == "Deadline")
+    assert dl["status"] == "unclear"
+    assert dl["quote"] == ""
+
+    # Scenario 13: Timeout falls back cleanly to local OCR + deterministic Rule Engine
+    class TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("simulated timeout")
+
+    monkeypatch.setattr(httpx, "AsyncClient", TimeoutClient)
+    fb_res = client.post(
+        "/internal/analyze",
+        json={"rawText": "Build a mobile booking app with budget $4000.", "channel": "WhatsApp"},
+        headers=AUTH_HEADERS,
+    )
+    assert fb_res.status_code == 200
+    assert fb_res.json()["engineMode"] == "rule-based"
+    assert fb_res.json()["aiMeta"]["requestStatus"] == "fallback"
+
+    monkeypatch.setenv("GEMINI_API_KEY", "")

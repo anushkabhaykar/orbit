@@ -13,6 +13,10 @@ from .ingestion import (
     run_document_ingestion,
     synthesize_brief_from_extracted,
 )
+from .ocr_engine import (
+    decode_base64_image_payload,
+    run_hybrid_image_ocr,
+)
 from .schemas import (
     AiUsageMeta,
     AnalyzeRequest,
@@ -82,14 +86,39 @@ async def analyze(payload: AnalyzeRequest) -> Brief:
         except ValueError as val_err:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
         except Exception as exc:
-            logger.warning("Gemini analysis failed (%s); checking rule-based fallback.", type(exc).__name__)
-            if len(raw_text) < 5:
+            logger.warning("Gemini analysis failed (%s); using hybrid OCR / rule-based fallback.", type(exc).__name__)
+            effective_text = raw_text
+            if payload.imageBase64:
+                try:
+                    decoded, decl_mime = decode_base64_image_payload(
+                        payload.imageBase64,
+                        payload.imageMimeType,
+                        settings.max_image_bytes,
+                    )
+                    ocr_res = await run_hybrid_image_ocr(
+                        settings=settings,
+                        raw_bytes=decoded,
+                        mime_type=decl_mime,
+                        filename="uploaded-screenshot",
+                        allow_gemini_fallback=False,
+                        strict_pixels=True,
+                    )
+                    if ocr_res.text:
+                        effective_text = "\n\n".join(
+                            p for p in [effective_text, ocr_res.text] if p
+                        ).strip()
+                except ValueError as img_err:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(img_err))
+                except Exception:
+                    pass
+
+            if len(effective_text) < 5:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="Screenshot OCR requires a working Gemini API key. Paste the message text directly to analyze.",
+                    detail="Gemini analysis failed and local OCR could not extract enough readable text from this image. Please paste the text or upload a clearer screenshot.",
                 )
             brief = run_rule_based_analysis(
-                raw_text=raw_text,
+                raw_text=effective_text,
                 channel=payload.channel,
                 project_hint=payload.projectHint,
             )
@@ -99,7 +128,7 @@ async def analyze(payload: AnalyzeRequest) -> Brief:
                         PipelineStep(
                             step="00 Gemini Fallback",
                             status="adjusted",
-                            detail="Live Gemini analysis unavailable; safely fell back to deterministic Rule Engine.",
+                            detail="Live Gemini analysis unavailable; safely recovered with local OCR and deterministic Rule Engine.",
                         ),
                         *brief.pipelineTrace,
                     ],
@@ -113,14 +142,43 @@ async def analyze(payload: AnalyzeRequest) -> Brief:
                 }
             )
 
-    if payload.imageBase64 and len(raw_text) < 5:
+    effective_text = raw_text
+    if payload.imageBase64:
+        try:
+            decoded, decl_mime = decode_base64_image_payload(
+                payload.imageBase64,
+                payload.imageMimeType,
+                settings.max_image_bytes,
+            )
+            ocr_res = await run_hybrid_image_ocr(
+                settings=settings,
+                raw_bytes=decoded,
+                mime_type=decl_mime,
+                filename="uploaded-screenshot",
+                allow_gemini_fallback=False,
+                strict_pixels=True,
+            )
+            if ocr_res.text:
+                effective_text = "\n\n".join(
+                    p for p in [effective_text, ocr_res.text] if p
+                ).strip()
+            elif len(effective_text) < 5:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=ocr_res.error
+                    or "No readable text could be extracted from the uploaded image. Paste the message text directly or upload a clearer screenshot.",
+                )
+        except ValueError as img_err:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(img_err))
+
+    if len(effective_text) < 5:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Screenshot OCR requires GEMINI_API_KEY on the server. Paste the message text to analyze with the Rule Engine.",
+            detail="Please enter at least 5 characters or upload a readable screenshot.",
         )
 
     brief = run_rule_based_analysis(
-        raw_text=raw_text,
+        raw_text=effective_text,
         channel=payload.channel,
         project_hint=payload.projectHint,
     )

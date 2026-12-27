@@ -4,9 +4,48 @@
  * by the server — nothing sensitive is stored in localStorage.
  */
 
+export function normalizeApiError(
+  input,
+  fallback = 'An unexpected error occurred. Please try again.'
+) {
+  if (input === null || input === undefined) return fallback;
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (!trimmed || trimmed === '[object Object]') return fallback;
+    return trimmed;
+  }
+  if (Array.isArray(input)) {
+    const parts = input.map((item) => normalizeApiError(item, '')).filter(Boolean);
+    return parts.length > 0 ? parts.slice(0, 3).join('; ') : fallback;
+  }
+  if (typeof input === 'object') {
+    if (typeof input.msg === 'string' && input.msg.trim()) {
+      const cleaned = input.msg.replace(/^Value error,\s*/i, '').trim();
+      if (cleaned && cleaned !== '[object Object]') return cleaned;
+    }
+    if (input.error !== undefined) {
+      const nested = normalizeApiError(input.error, '');
+      if (nested) return nested;
+    }
+    if (input.detail !== undefined) {
+      const nested = normalizeApiError(input.detail, '');
+      if (nested) return nested;
+    }
+    if (input.message !== undefined) {
+      const nested = normalizeApiError(input.message, '');
+      if (nested) return nested;
+    }
+    if (Array.isArray(input.issues) && input.issues.length > 0) {
+      const nested = normalizeApiError(input.issues, '');
+      if (nested) return nested;
+    }
+  }
+  return fallback;
+}
+
 export class ApiError extends Error {
   constructor(message, status = 0) {
-    super(message);
+    super(normalizeApiError(message, 'Request failed.'));
     this.name = 'ApiError';
     this.status = status;
   }
@@ -39,11 +78,14 @@ async function apiRequest(path, { method = 'GET', body } = {}) {
     : null;
 
   if (!response.ok) {
-    const message =
-      data?.error ||
-      (response.status === 401
+    const fallbackMsg =
+      response.status === 401
         ? 'Your session has expired. Please sign in again.'
-        : `Request failed (HTTP ${response.status}).`);
+        : `Request failed (HTTP ${response.status}).`;
+    const message = normalizeApiError(
+      data?.error ?? data?.detail ?? data?.message ?? data,
+      fallbackMsg
+    );
     throw new ApiError(message, response.status);
   }
 

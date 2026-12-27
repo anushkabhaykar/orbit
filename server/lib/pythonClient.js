@@ -1,3 +1,5 @@
+import { normalizeErrorMessage } from './errorNormalizer.js';
+
 export function createPythonClient(config) {
   const baseUrl = config.pythonServiceUrl;
   const apiKey = config.internalApiKey;
@@ -28,10 +30,10 @@ export function createPythonClient(config) {
         : null;
 
       if (!res.ok) {
-        const message =
-          payload?.detail ||
-          payload?.error ||
-          'Analysis engine returned an error.';
+        const message = normalizeErrorMessage(
+          payload?.detail !== undefined ? payload.detail : payload?.error ?? payload,
+          `Analysis engine returned HTTP ${res.status}.`
+        );
         const err = new Error(message);
         err.statusCode = res.status >= 400 && res.status < 500 ? res.status : 502;
         throw err;

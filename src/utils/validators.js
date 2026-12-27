@@ -1,6 +1,12 @@
 import { MAX_REQUEST_CHARS, MIN_REQUEST_CHARS } from '../data/constants.js';
 
-const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const ALLOWED_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/svg+xml',
+];
 const ALLOWED_DOC_EXTENSIONS = [
   '.pdf',
   '.docx',
@@ -12,6 +18,7 @@ const ALLOWED_DOC_EXTENSIONS = [
   '.jpeg',
   '.webp',
   '.gif',
+  '.svg',
 ];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10MB
@@ -43,7 +50,7 @@ export function validateDocumentFile(file) {
     String(file.type || '').startsWith('text/');
 
   if (!hasAllowedExt && !isAllowedMime) {
-    return `${file.name}: Unsupported format. Upload PDF, DOCX, EML, TXT, PNG, JPG, WebP, or GIF.`;
+    return `${file.name}: Unsupported format. Upload PDF, DOCX, EML, TXT, PNG, JPG, WebP, GIF, or SVG.`;
   }
   if (file.size === 0) {
     return `${file.name}: File is empty.`;
@@ -56,8 +63,15 @@ export function validateDocumentFile(file) {
 
 export function validateImageFile(file) {
   if (!file) return 'No file selected.';
-  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-    return 'Unsupported image format. Upload PNG, JPG, WebP, or GIF.';
+  const lower = String(file.name || '').toLowerCase();
+  const hasImageExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].some((ext) =>
+    lower.endsWith(ext)
+  );
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type) && !hasImageExt) {
+    return 'Unsupported image format. Upload PNG, JPG, WebP, GIF, or SVG.';
+  }
+  if (file.size === 0) {
+    return `${file.name || 'Image'}: File is empty.`;
   }
   if (file.size > MAX_IMAGE_BYTES) {
     return 'Screenshot exceeds 5 MB limit. Please upload a smaller image.';

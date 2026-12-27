@@ -23,6 +23,7 @@ import {
   loginDemoAdmin,
   logoutAdmin,
   markNotificationsReadApi,
+  normalizeApiError,
   patchBriefApi,
   resolveQuestionApi,
   retryJobApi,
@@ -103,6 +104,7 @@ export function WorkspaceProvider({ children }) {
   const stageTimersRef = useRef([]);
   const jobStreamRef = useRef(null);
   const jobPollRef = useRef(null);
+  const activeRequestSeqRef = useRef(0);
 
   // Always initialize storage to Light Mode on startup so refreshes/restarts open in Light Mode
   useEffect(() => {
@@ -341,6 +343,12 @@ export function WorkspaceProvider({ children }) {
   const mapJobToUiStage = useCallback((job) => {
     if (!job) return 0;
     if (job.status === 'completed') return PIPELINE_STAGES.length;
+    const stageKey = String(job.currentStage || '');
+    if (stageKey === 'validate_inputs') return 0;
+    if (stageKey === 'extract_and_ocr' || stageKey === 'analyze_requirements') return 1;
+    if (stageKey === 'ambiguity_scan') return 2;
+    if (stageKey === 'verify_evidence') return 3;
+    if (stageKey === 'draft_brief' || stageKey === 'generate_questions' || stageKey === 'compute_readiness') return 4;
     const p = Number(job.progressPercent ?? job.progress ?? 0);
     if (p < 20) return 0;
     if (p < 42) return 1;
@@ -350,12 +358,18 @@ export function WorkspaceProvider({ children }) {
   }, []);
 
   const trackBackgroundJob = useCallback(
-    (initialJob, { isDocumentBatch = false } = {}) =>
+    (initialJob, { isDocumentBatch = false, requestSeq } = {}) =>
       new Promise((resolve) => {
         let settled = false;
 
         const finishWithJob = async (job) => {
           if (settled || !job) return;
+          if (requestSeq !== undefined && requestSeq !== activeRequestSeqRef.current) {
+            settled = true;
+            clearPipelineTimers();
+            resolve({ ok: false, cancelled: true });
+            return;
+          }
           setAnalysisJob(job);
           setPipelineStage(mapJobToUiStage(job));
 
@@ -363,6 +377,10 @@ export function WorkspaceProvider({ children }) {
             settled = true;
             clearPipelineTimers();
             const items = await fetchBriefsApi(MAX_SAVED_BRIEFS).catch(() => []);
+            if (requestSeq !== undefined && requestSeq !== activeRequestSeqRef.current) {
+              resolve({ ok: false, cancelled: true });
+              return;
+            }
             const targetBrief =
               (job.briefId && items.find((b) => b.id === job.briefId)) ||
               items[0] ||
@@ -388,7 +406,10 @@ export function WorkspaceProvider({ children }) {
           } else if (job.status === 'failed') {
             settled = true;
             clearPipelineTimers();
-            const message = job.errorMessage || 'Analysis job failed. You can resume from the last checkpoint.';
+            const message = normalizeApiError(
+              job.errorMessage,
+              'Analysis job failed. Please review your input and retry.'
+            );
             setPipelineError(message);
             toast.error(message);
             resolve({ ok: false, error: message, job });
@@ -437,12 +458,16 @@ export function WorkspaceProvider({ children }) {
    */
   const runAnalysis = useCallback(
     async (payload) => {
+      if (isAnalyzing && !pipelineError) {
+        return { ok: false, error: 'Analysis is already in progress.' };
+      }
       const validationErr = validateRequestInput(payload);
       if (validationErr) {
         toast.warning(validationErr);
         return { ok: false, error: validationErr };
       }
 
+      const requestSeq = ++activeRequestSeqRef.current;
       clearPipelineTimers();
       setLastPayload(payload);
       setPipelineChannel(payload.channel || 'WhatsApp');
@@ -453,31 +478,37 @@ export function WorkspaceProvider({ children }) {
 
       try {
         const { job } = await enqueueAnalysisJobApi(payload);
+        if (requestSeq !== activeRequestSeqRef.current) return { ok: false, cancelled: true };
         setAnalysisJob(job);
-        return await trackBackgroundJob(job, { isDocumentBatch: false });
+        return await trackBackgroundJob(job, { isDocumentBatch: false, requestSeq });
       } catch (err) {
         clearPipelineTimers();
+        if (requestSeq !== activeRequestSeqRef.current) return { ok: false, cancelled: true };
         if (handlePossibleAuthError(err)) {
           setIsAnalyzing(false);
-          return { ok: false, error: err.message };
+          return { ok: false, error: normalizeApiError(err) };
         }
-        const message = err?.message || 'Unable to analyze this request.';
+        const message = normalizeApiError(err, 'Unable to analyze this request.');
         setPipelineError(message);
         toast.error(message);
         return { ok: false, error: message };
       }
     },
-    [clearPipelineTimers, handlePossibleAuthError, trackBackgroundJob]
+    [clearPipelineTimers, handlePossibleAuthError, isAnalyzing, pipelineError, trackBackgroundJob]
   );
 
   const runDocumentIngestion = useCallback(
     async (payload) => {
+      if (isAnalyzing && !pipelineError) {
+        return { ok: false, error: 'Analysis is already in progress.' };
+      }
       const validationErr = validateRequestInput(payload);
       if (validationErr) {
         toast.warning(validationErr);
         return { ok: false, error: validationErr };
       }
 
+      const requestSeq = ++activeRequestSeqRef.current;
       clearPipelineTimers();
       setLastPayload(payload);
       setPipelineChannel(payload.channel || 'Email');
@@ -488,21 +519,23 @@ export function WorkspaceProvider({ children }) {
 
       try {
         const { job } = await enqueueAnalysisJobApi(payload);
+        if (requestSeq !== activeRequestSeqRef.current) return { ok: false, cancelled: true };
         setAnalysisJob(job);
-        return await trackBackgroundJob(job, { isDocumentBatch: true });
+        return await trackBackgroundJob(job, { isDocumentBatch: true, requestSeq });
       } catch (err) {
         clearPipelineTimers();
+        if (requestSeq !== activeRequestSeqRef.current) return { ok: false, cancelled: true };
         if (handlePossibleAuthError(err)) {
           setIsAnalyzing(false);
-          return { ok: false, error: err.message };
+          return { ok: false, error: normalizeApiError(err) };
         }
-        const message = err?.message || 'Unable to ingest uploaded documents.';
+        const message = normalizeApiError(err, 'Unable to ingest uploaded documents.');
         setPipelineError(message);
         toast.error(message);
         return { ok: false, error: message };
       }
     },
-    [clearPipelineTimers, handlePossibleAuthError, trackBackgroundJob]
+    [clearPipelineTimers, handlePossibleAuthError, isAnalyzing, pipelineError, trackBackgroundJob]
   );
 
   const replaceBriefInState = useCallback((updatedBrief) => {
@@ -530,17 +563,20 @@ export function WorkspaceProvider({ children }) {
 
   const retryLastAnalysis = useCallback(async () => {
     if (analysisJob?.id && analysisJob.status === 'failed') {
+      const requestSeq = ++activeRequestSeqRef.current;
       clearPipelineTimers();
       setPipelineError(null);
       setIsAnalyzing(true);
       try {
         const { job } = await retryJobApi(analysisJob.id);
+        if (requestSeq !== activeRequestSeqRef.current) return { ok: false, cancelled: true };
         setAnalysisJob(job);
         return await trackBackgroundJob(job, {
           isDocumentBatch: Boolean(lastPayload?.files?.length),
+          requestSeq,
         });
       } catch (err) {
-        const message = err?.message || 'Retry failed.';
+        const message = normalizeApiError(err, 'Retry failed.');
         setPipelineError(message);
         toast.error(message);
         return { ok: false, error: message };
@@ -556,6 +592,7 @@ export function WorkspaceProvider({ children }) {
   }, [analysisJob, clearPipelineTimers, lastPayload, runAnalysis, runDocumentIngestion, trackBackgroundJob]);
 
   const cancelPipeline = useCallback(() => {
+    activeRequestSeqRef.current += 1;
     clearPipelineTimers();
     setIsAnalyzing(false);
     setPipelineError(null);
@@ -734,6 +771,7 @@ export function WorkspaceProvider({ children }) {
       pipelineChannel,
       pipelineError,
       analysisJob,
+      lastPayload,
       runAnalysis,
       retryLastAnalysis,
       cancelPipeline,
@@ -783,6 +821,7 @@ export function WorkspaceProvider({ children }) {
       pipelineChannel,
       pipelineError,
       analysisJob,
+      lastPayload,
       runAnalysis,
       runDocumentIngestion,
       replaceBriefInState,

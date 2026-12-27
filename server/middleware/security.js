@@ -2,6 +2,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import { hashSessionToken } from '../lib/crypto.js';
+import { normalizeErrorMessage } from '../lib/errorNormalizer.js';
 
 export function createHelmetMiddleware() {
   return helmet({
@@ -283,20 +284,23 @@ export function errorHandler(err, _req, res, _next) {
     return res.status(413).json({ error: 'Request payload is too large.' });
   }
 
-  const statusCode =
-    Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
-      ? err.statusCode
-      : 500;
+  const pgCode = String(err?.code || '').toUpperCase();
+  const isDbUnavailable = ['ECONNREFUSED', '57P01', '57P03', '08001', '08006'].includes(pgCode);
+
+  const statusCode = isDbUnavailable
+    ? 503
+    : Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
+    ? err.statusCode
+    : 500;
 
   if (statusCode >= 500) {
-    console.error('[ORBIT-API]', err?.code || err?.name || 'Error', err?.message || '');
+    console.error('[ORBIT-API]', err?.code || err?.name || 'Error', normalizeErrorMessage(err, ''));
   }
 
+  const normalized = normalizeErrorMessage(err, 'An unexpected server error occurred. Please try again.');
   const message =
-    statusCode < 500
-      ? err.message
-      : statusCode === 503 || statusCode === 504
-      ? err.message
+    statusCode < 500 || statusCode === 503 || statusCode === 504
+      ? normalized
       : 'An unexpected server error occurred. Please try again.';
 
   return res.status(statusCode).json({ error: message });

@@ -10,7 +10,8 @@ import {
   slugify,
   stripMarkdown,
 } from '../src/utils/formatters.js';
-import { validateRequestInput, validateQuestionText } from '../src/utils/validators.js';
+import { validateDocumentFile, validateImageFile, validateRequestInput, validateQuestionText } from '../src/utils/validators.js';
+import { normalizeApiError } from '../src/services/apiClient.js';
 import { runClientMockAnalysis } from '../src/utils/mockAnalyzer.js';
 import { DEFAULT_THEME, STORAGE_KEYS } from '../src/data/constants.js';
 import { applyTheme, getStartupTheme, resetStartupTheme } from '../src/utils/theme.js';
@@ -164,4 +165,34 @@ test('workspace opens without user login/signup while preserving protected Admin
   const adminLoginSrc = fs.readFileSync(path.resolve('src/pages/admin/AdminLoginPage.jsx'), 'utf8');
   assert.match(adminLoginSrc, /Back to Workspace/);
   assert.equal(adminLoginSrc.includes('Create Account'), false);
+});
+
+test('normalizeApiError never returns [object Object] for arrays, Pydantic details, or nested errors', () => {
+  assert.equal(
+    normalizeApiError([
+      { type: 'string_too_short', loc: ['body', 'combinedText'], msg: 'Value error, Minimum 5 chars required' },
+    ]),
+    'Minimum 5 chars required'
+  );
+  assert.equal(
+    normalizeApiError({ detail: [{ msg: 'Unsupported image format. Upload PNG, JPG, or WEBP.' }] }),
+    'Unsupported image format. Upload PNG, JPG, or WEBP.'
+  );
+  assert.equal(
+    normalizeApiError({ error: { message: 'Gemini quota exceeded' } }),
+    'Gemini quota exceeded'
+  );
+  assert.equal(normalizeApiError('[object Object]', 'Friendly fallback'), 'Friendly fallback');
+  assert.equal(normalizeApiError({}, 'Friendly fallback'), 'Friendly fallback');
+});
+
+test('image and document validators support PNG, JPG, WEBP, GIF, SVG and reject empty/invalid/oversized files', () => {
+  assert.equal(validateImageFile({ name: 'shot.png', type: 'image/png', size: 1024 }), null);
+  assert.equal(validateImageFile({ name: 'shot.jpg', type: 'image/jpeg', size: 1024 }), null);
+  assert.equal(validateImageFile({ name: 'shot.webp', type: 'image/webp', size: 1024 }), null);
+  assert.equal(validateImageFile({ name: 'wireframe.svg', type: 'image/svg+xml', size: 1024 }), null);
+  assert.match(validateImageFile({ name: 'empty.png', type: 'image/png', size: 0 }), /empty/i);
+  assert.match(validateImageFile({ name: 'bad.bmp', type: 'image/bmp', size: 500 }), /Unsupported/);
+  assert.match(validateImageFile({ name: 'huge.png', type: 'image/png', size: 6 * 1024 * 1024 }), /5 MB/);
+  assert.equal(validateDocumentFile({ name: 'diagram.svg', type: 'image/svg+xml', size: 512 }), null);
 });

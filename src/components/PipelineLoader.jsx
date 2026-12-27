@@ -7,10 +7,39 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { PIPELINE_STAGES } from '../data/constants.js';
+import { normalizeApiError } from '../services/apiClient.js';
 import ProgressBar from './ui/ProgressBar.jsx';
 import ValidationBanner from './ui/ValidationBanner.jsx';
 import Button from './ui/Button.jsx';
 import styles from './PipelineLoader.module.css';
+
+function mapUiStageStatus(idx, activeStage, error, job) {
+  const stages = Array.isArray(job?.stages) ? job.stages : null;
+  if (stages) {
+    const keyGroups = [
+      ['validate_inputs'],
+      ['extract_and_ocr', 'analyze_requirements'],
+      ['ambiguity_scan'],
+      ['verify_evidence'],
+      ['draft_brief', 'generate_questions', 'compute_readiness'],
+    ];
+    const group = stages.filter((s) => (keyGroups[idx] || []).includes(s.key));
+    if (group.length > 0) {
+      if (group.some((s) => s.status === 'failed')) return 'failed';
+      if (group.some((s) => s.status === 'processing' || s.status === 'retrying')) return 'current';
+      if (group.every((s) => s.status === 'completed')) return 'done';
+      return 'pending';
+    }
+  }
+  if (error) {
+    if (idx < activeStage) return 'done';
+    if (idx === activeStage) return 'failed';
+    return 'pending';
+  }
+  if (idx < activeStage) return 'done';
+  if (idx === activeStage) return 'current';
+  return 'pending';
+}
 
 export default function PipelineLoader({
   activeStage = 0,
@@ -20,13 +49,17 @@ export default function PipelineLoader({
   onRetry,
   onCancel,
 }) {
+  const displayError = error
+    ? normalizeApiError(error, 'Unable to complete analysis pipeline. Please try again.')
+    : null;
   const pct =
     job && typeof job.progressPercent === 'number'
       ? Math.min(100, Math.max(5, Math.round(job.progressPercent)))
       : Math.min(100, Math.round(((activeStage + 1) / PIPELINE_STAGES.length) * 100));
   const currentStageMeta = PIPELINE_STAGES[Math.min(activeStage, PIPELINE_STAGES.length - 1)];
   const activeJobStage = Array.isArray(job?.stages)
-    ? job.stages.find((s) => s.status === 'processing' || s.status === 'retrying') ||
+    ? job.stages.find((s) => s.status === 'failed') ||
+      job.stages.find((s) => s.status === 'processing' || s.status === 'retrying') ||
       job.stages.find((s) => s.key === job.currentStage)
     : null;
   const hasCheckpoint = Boolean(job?.checkpoints?.extracted);
@@ -73,9 +106,10 @@ export default function PipelineLoader({
 
         <ol className={styles.stageList}>
           {PIPELINE_STAGES.map((stage, idx) => {
-            const done = !error && idx < activeStage;
-            const current = !error && idx === activeStage;
-            const failed = Boolean(error) && idx === activeStage;
+            const state = mapUiStageStatus(idx, activeStage, displayError, job);
+            const done = state === 'done';
+            const current = state === 'current';
+            const failed = state === 'failed';
 
             const cls = failed
               ? styles.stageError
@@ -103,13 +137,13 @@ export default function PipelineLoader({
           })}
         </ol>
 
-        {error ? (
+        {displayError ? (
           <>
             <div style={{ marginTop: 18 }}>
               <ValidationBanner
                 tone="error"
                 title="Unable to complete pipeline"
-                message={error}
+                message={displayError}
               />
             </div>
             <div className={styles.errorActions}>
