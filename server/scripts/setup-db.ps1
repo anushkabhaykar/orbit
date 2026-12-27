@@ -7,12 +7,46 @@ Write-Host '    ORBIT - Automatic PostgreSQL Setup' -ForegroundColor Cyan
 Write-Host '  =============================================' -ForegroundColor Cyan
 Write-Host ''
 
-# 1. Locate psql.exe
-$psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
-$psqlExe = if ($psqlCmd) { $psqlCmd.Source } elseif (Test-Path 'D:\postgre\bin\psql.exe') { 'D:\postgre\bin\psql.exe' } else { $null }
+# 1. Locate psql.exe dynamically across PATH and standard PostgreSQL installations
+function Find-PsqlExecutable {
+    $psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
+    if ($psqlCmd) { return $psqlCmd.Source }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($env:PG_BIN_DIR) {
+        $candidates.Add((Join-Path $env:PG_BIN_DIR 'psql.exe'))
+    }
+    foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($pf -and (Test-Path (Join-Path $pf 'PostgreSQL'))) {
+            Get-ChildItem -Path (Join-Path $pf 'PostgreSQL') -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object { $candidates.Add((Join-Path $_.FullName 'bin\psql.exe')) }
+        }
+    }
+    foreach ($drive in [System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }) {
+        $root = $drive.RootDirectory.FullName
+        foreach ($folder in @('PostgreSQL', 'postgre', 'Program Files\PostgreSQL')) {
+            $base = Join-Path $root $folder
+            if (Test-Path $base) {
+                $direct = Join-Path $base 'bin\psql.exe'
+                if (Test-Path $direct) { $candidates.Add($direct) }
+                Get-ChildItem -Path $base -Directory -ErrorAction SilentlyContinue |
+                    Sort-Object Name -Descending |
+                    ForEach-Object { $candidates.Add((Join-Path $_.FullName 'bin\psql.exe')) }
+            }
+        }
+    }
+    foreach ($cand in $candidates) {
+        if ($cand -and (Test-Path $cand)) { return $cand }
+    }
+    return $null
+}
+
+$psqlExe = Find-PsqlExecutable
 
 if (-not $psqlExe) {
-    Write-Host '  [ERROR] psql.exe was not found in PATH or D:\postgre\bin.' -ForegroundColor Red
+    Write-Host '  [ERROR] psql.exe was not found in PATH or any standard PostgreSQL installation directory.' -ForegroundColor Red
+    Write-Host '  Install PostgreSQL (https://www.postgresql.org/download/windows/) or add its bin folder to PATH.' -ForegroundColor Yellow
     exit 1
 }
 

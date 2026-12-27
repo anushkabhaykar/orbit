@@ -8,7 +8,9 @@
     "dev": "vite",
     "dev:all": "node server/scripts/dev-all.js",
     "dev:server": "node server/index.js",
-    "dev:python": "python_service\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir python_service --host 127.0.0.1 --port 8001",
+    "dev:python": "node server/scripts/run-python.js serve",
+    "verify:python": "node server/scripts/run-python.js verify",
+    "doctor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1",
     "env:init": "node server/scripts/generate-env.js",
     "db:migrate": "node server/scripts/migrate.js",
     "admin:create": "node server/scripts/create-admin.js",
@@ -18,7 +20,7 @@
     "test:server": "node --test tests/server-api.test.js",
     "test:admin": "node --test tests/admin-portal.test.js",
     "test:prod": "node --test tests/production-features.test.js",
-    "test:python": "python_service\\.venv\\Scripts\\python.exe -m pytest python_service/tests"
+    "test:python": "node server/scripts/run-python.js test"
   },
   "dependencies": {
     "chart.js": "^4.4.8",

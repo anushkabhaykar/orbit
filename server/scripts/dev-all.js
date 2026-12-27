@@ -10,22 +10,27 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const NO_BROWSER = process.argv.includes('--no-browser');
-const DEFAULT_FRONTEND_URL = 'http://localhost:5173/';
 
 const config = loadConfig();
+const FRONTEND_PORT = Number.parseInt(process.env.FRONTEND_PORT || process.env.VITE_PORT || '5173', 10) || 5173;
+const DEFAULT_FRONTEND_URL = `http://localhost:${FRONTEND_PORT}/`;
 
 const isWindows = process.platform === 'win32';
 const pythonBin = isWindows
-  ? path.join(ROOT_DIR, 'python_service', '.venv', 'Scripts', 'python.exe')
-  : path.join(ROOT_DIR, 'python_service', '.venv', 'bin', 'python');
+  ? (fs.existsSync(path.join(ROOT_DIR, 'python_service', '.venv', 'Scripts', 'python.exe'))
+      ? path.join(ROOT_DIR, 'python_service', '.venv', 'Scripts', 'python.exe')
+      : path.join(ROOT_DIR, 'python_service', 'venv', 'Scripts', 'python.exe'))
+  : (fs.existsSync(path.join(ROOT_DIR, 'python_service', '.venv', 'bin', 'python'))
+      ? path.join(ROOT_DIR, 'python_service', '.venv', 'bin', 'python')
+      : path.join(ROOT_DIR, 'python_service', 'venv', 'bin', 'python'));
 const viteBin = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js');
 
 if (!fs.existsSync(pythonBin)) {
-  console.error('[ORBIT] Python virtualenv not found. Run ./s.bat to set it up.');
+  console.error('[ORBIT] Python virtualenv not found. Run .\\setup.bat (or .\\scripts\\setup.ps1) first.');
   process.exit(1);
 }
 if (!fs.existsSync(viteBin)) {
-  console.error('[ORBIT] Vite not found in node_modules. Run npm install first.');
+  console.error('[ORBIT] Vite not found in node_modules. Run npm ci / .\\setup.bat first.');
   process.exit(1);
 }
 
@@ -67,17 +72,17 @@ async function fetchHttpText(url, timeoutMs = 1_500) {
   }
 }
 
-async function ensurePortsAvailable(pythonHost, pythonPort, nodeHost, nodePort) {
+async function ensurePortsAvailable(pythonHost, pythonPort, nodeHost, nodePort, frontendPort) {
   const [v4Busy, v6Busy, nodeBusy, pyBusy] = await Promise.all([
-    isPortListening('127.0.0.1', 5173),
-    isPortListening('::1', 5173),
+    isPortListening('127.0.0.1', frontendPort),
+    isPortListening('::1', frontendPort),
     isPortListening(nodeHost, Number(nodePort)),
     isPortListening(pythonHost, Number(pythonPort)),
   ]);
 
   if (v4Busy || v6Busy) {
     let foreignTitle = '';
-    for (const probeUrl of ['http://127.0.0.1:5173/', 'http://localhost:5173/']) {
+    for (const probeUrl of [`http://127.0.0.1:${frontendPort}/`, `http://localhost:${frontendPort}/`]) {
       try {
         const { text } = await fetchHttpText(probeUrl, 1200);
         const match = text.match(/<title>(.*?)<\/title>/i);
@@ -91,10 +96,10 @@ async function ensurePortsAvailable(pythonHost, pythonPort, nodeHost, nodePort) 
     }
     const appDesc = foreignTitle ? ` (currently serving "${foreignTitle}")` : '';
     console.error(
-      `[ORBIT] Port 5173 is already in use by another process${appDesc}.`
+      `[ORBIT] Frontend port ${frontendPort} is already in use by another process${appDesc}.`
     );
     console.error(
-      '[ORBIT] Stop the existing process using port 5173 (e.g., an already running ORBIT or Tenant-project Vite server) and re-run ./s.bat.'
+      `[ORBIT] Stop the process using port ${frontendPort} (or set FRONTEND_PORT in .env) and re-run s.bat.`
     );
     process.exit(1);
   }
@@ -244,7 +249,7 @@ const nodeUrl = `http://${config.host}:${config.port}`;
 const pythonUrl = `http://${pythonHost}:${pythonPort}`;
 const frontendUrl = DEFAULT_FRONTEND_URL;
 
-await ensurePortsAvailable(pythonHost, pythonPort, config.host, config.port);
+await ensurePortsAvailable(pythonHost, pythonPort, config.host, config.port, FRONTEND_PORT);
 
 console.log(`[ORBIT] Project root : ${ROOT_DIR}`);
 console.log('[ORBIT] Starting Python FastAPI, Node.js API, and Vite frontend...\n');
@@ -267,6 +272,12 @@ launchService({
   env: { PYTHONUNBUFFERED: '1' },
 });
 
+const pyReady = await waitForUrl(`${pythonUrl}/health`, 25_000);
+if (!pyReady) {
+  console.error(`[ORBIT] Python FastAPI did not respond healthy at ${pythonUrl}/health.`);
+  shutdown(1);
+}
+
 launchService({
   tag: 'NODE',
   colorCode: '32',
@@ -274,28 +285,30 @@ launchService({
   args: ['server/index.js'],
 });
 
+const nodeReady = await waitForUrl(`${nodeUrl}/api/health`, 20_000);
+if (!nodeReady) {
+  console.error(`[ORBIT] Node.js API did not respond healthy at ${nodeUrl}/api/health.`);
+  shutdown(1);
+}
+
 launchService({
   tag: 'VITE',
   colorCode: '35',
   command: process.execPath,
-  args: [viteBin, '--port', '5173', '--strictPort'],
+  args: [viteBin, '--port', String(FRONTEND_PORT), '--strictPort'],
   onStdoutLine: (line) => {
     const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
-    if (/Local:\s+https?:\/\/localhost:5173/i.test(clean)) {
+    if (new RegExp(`Local:\\s+https?:\\/\\/localhost:${FRONTEND_PORT}`, 'i').test(clean)) {
       viteBoundLocal = true;
     }
   },
 });
 
-Promise.all([
-  waitForUrl(`${pythonUrl}/health`),
-  waitForUrl(`${nodeUrl}/api/health`),
-  waitForOrbitFrontend(frontendUrl),
-]).then(([pyOk, nodeOk, viteOk]) => {
-  if (shuttingDown) return;
+const viteOk = await waitForOrbitFrontend(frontendUrl, 25_000);
+if (!shuttingDown) {
   console.log('\n=============================================');
-  console.log(`  Python Engine : ${pythonUrl} (${pyOk ? 'READY' : 'STARTING'})`);
-  console.log(`  Node.js API   : ${nodeUrl} (${nodeOk ? 'READY' : 'STARTING'})`);
+  console.log(`  Python Engine : ${pythonUrl} (${pyReady ? 'READY' : 'FAILED'})`);
+  console.log(`  Node.js API   : ${nodeUrl} (${nodeReady ? 'READY' : 'FAILED'})`);
   console.log(`  Frontend UI   : ${frontendUrl} (${viteOk ? 'READY (ORBIT)' : 'UNVERIFIED'})`);
   console.log('  Press Ctrl+C to stop all 3 services cleanly.');
   console.log('=============================================\n');
@@ -306,4 +319,4 @@ Promise.all([
       `[ORBIT] Skipped opening browser because ${frontendUrl} did not verify as ORBIT.`
     );
   }
-});
+}

@@ -45,6 +45,9 @@ export function loadConfig() {
     internalApiKey: process.env.INTERNAL_API_KEY?.trim() || '',
     corsOrigins: parseOrigins(process.env.CORS_ORIGINS, isProduction),
     sessionCookieName: process.env.SESSION_COOKIE_NAME?.trim() || 'orbit_session',
+    workspaceCookieName:
+      process.env.WORKSPACE_COOKIE_NAME?.trim() || 'orbit_workspace_token',
+    workspaceIsolation: parseBoolean(process.env.WORKSPACE_ISOLATION, false),
     adminSessionCookieName:
       process.env.ADMIN_SESSION_COOKIE_NAME?.trim() || 'orbit_admin_session',
     sessionTtlMs:

@@ -104,10 +104,26 @@ export async function fetchAdminMe() {
   }
 }
 
+export async function fetchAdminDemoStatus() {
+  try {
+    return await apiRequest('/api/admin/auth/demo', { method: 'GET' });
+  } catch {
+    return { demoEnabled: false };
+  }
+}
+
 export async function loginAdmin({ email, password }) {
   const data = await apiRequest('/api/admin/auth/login', {
     method: 'POST',
     body: { email, password },
+  });
+  return data.admin;
+}
+
+export async function loginDemoAdmin() {
+  const data = await apiRequest('/api/admin/auth/demo-login', {
+    method: 'POST',
+    body: {},
   });
   return data.admin;
 }
@@ -140,6 +156,26 @@ export async function analyzeProjectRequest(payload) {
     storage: data.storage || 'postgres',
     source: data.source || 'api',
   };
+}
+
+export async function enqueueAnalysisJobApi(payload) {
+  return apiRequest('/api/jobs/analyze', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function fetchJobStatusApi(jobId) {
+  return apiRequest(`/api/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+  });
+}
+
+export async function retryJobApi(jobId) {
+  return apiRequest(`/api/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST',
+    body: {},
+  });
 }
 
 export async function patchBriefApi(id, patch) {
@@ -189,6 +225,20 @@ export async function compareBriefVersionsApi(briefId, base, target) {
 
 export async function approveBriefApi(briefId, payload) {
   return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/approve`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function submitBriefForApprovalApi(briefId) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/submit-approval`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function rejectBriefApi(briefId, payload) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/reject`, {
     method: 'POST',
     body: payload,
   });

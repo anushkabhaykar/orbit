@@ -1,19 +1,67 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext.jsx';
+import { fetchAdminDemoStatus } from '../../services/apiClient.js';
 import { OrbitLogo } from '../../components/Navbar.jsx';
 import Button from '../../components/ui/Button.jsx';
 import ValidationBanner from '../../components/ui/ValidationBanner.jsx';
 
+/* global __ORBIT_DEMO_CONFIG__ */
+const DEV_DEMO_CONFIG =
+  typeof __ORBIT_DEMO_CONFIG__ !== 'undefined' && __ORBIT_DEMO_CONFIG__?.enabled
+    ? __ORBIT_DEMO_CONFIG__
+    : { enabled: false, email: '', password: '' };
+
 export default function AdminLoginPage() {
   const navigate = useNavigate();
-  const { darkMode, toggleDarkMode, loginAdminSession } = useWorkspace();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { darkMode, toggleDarkMode, loginAdminSession, loginDemoAdminSession } = useWorkspace();
+  const [demoAvailable, setDemoAvailable] = useState(
+    Boolean(!import.meta.env.PROD && DEV_DEMO_CONFIG.enabled)
+  );
+  const [email, setEmail] = useState(() =>
+    !import.meta.env.PROD && DEV_DEMO_CONFIG.enabled ? DEV_DEMO_CONFIG.email || '' : ''
+  );
+  const [password, setPassword] = useState(() =>
+    !import.meta.env.PROD && DEV_DEMO_CONFIG.enabled ? DEV_DEMO_CONFIG.password || '' : ''
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (import.meta.env.PROD) {
+      setDemoAvailable(false);
+      return undefined;
+    }
+    let active = true;
+    fetchAdminDemoStatus().then((status) => {
+      if (!active) return;
+      const enabled = Boolean(status?.demoEnabled);
+      setDemoAvailable(enabled);
+      if (enabled && DEV_DEMO_CONFIG.enabled) {
+        setEmail((prev) => prev || DEV_DEMO_CONFIG.email || 'admin@gmail.com');
+        setPassword((prev) => prev || DEV_DEMO_CONFIG.password || '');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    setDemoSubmitting(true);
+    try {
+      await loginDemoAdminSession();
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      setError(err?.message || 'Demo administrator sign-in failed.');
+    } finally {
+      setDemoSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -251,11 +299,27 @@ export default function AdminLoginPage() {
               variant="primary"
               size="lg"
               loading={submitting}
+              disabled={demoSubmitting}
               icon={Lock}
               style={{ width: '100%', marginTop: 4, justifyContent: 'center' }}
             >
               Sign In to Admin Portal
             </Button>
+
+            {demoAvailable && !import.meta.env.PROD && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                loading={demoSubmitting}
+                disabled={submitting}
+                icon={KeyRound}
+                onClick={handleDemoLogin}
+                style={{ width: '100%', justifyContent: 'center' }}
+              >
+                Sign in as Demo Admin
+              </Button>
+            )}
           </form>
         </section>
       </main>

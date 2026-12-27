@@ -84,7 +84,7 @@ export function createPythonClient(config) {
       return request('/internal/analyze', {
         method: 'POST',
         body: payload,
-        timeoutMs: 30_000,
+        timeoutMs: 45_000,
         authenticated: true,
       });
     },
@@ -93,7 +93,25 @@ export function createPythonClient(config) {
       return request('/internal/resolve-question', {
         method: 'POST',
         body: { brief, questionId, answer, status },
-        timeoutMs: 10_000,
+        timeoutMs: 12_000,
+        authenticated: true,
+      });
+    },
+
+    async extractSources(payload) {
+      return request('/internal/extract-sources', {
+        method: 'POST',
+        body: payload,
+        timeoutMs: 90_000,
+        authenticated: true,
+      });
+    },
+
+    async synthesizeBrief(payload) {
+      return request('/internal/synthesize-brief', {
+        method: 'POST',
+        body: payload,
+        timeoutMs: 60_000,
         authenticated: true,
       });
     },
@@ -102,7 +120,7 @@ export function createPythonClient(config) {
       return request('/internal/ingest', {
         method: 'POST',
         body: payload,
-        timeoutMs: 45_000,
+        timeoutMs: 90_000,
         authenticated: true,
       });
     },

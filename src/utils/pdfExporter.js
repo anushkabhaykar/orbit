@@ -368,8 +368,16 @@ export function exportSowPdf(brief, { approval = null, latestVersion = null } = 
 
   drawHeading('7. Workflow Approval Record & Party Sign-Off');
   const generatedAt = new Date().toISOString();
+  const effectiveStatus =
+    brief.sowStatus === 'approved' || approval?.status === 'approved'
+      ? 'WORKFLOW APPROVED (Non-Cryptographic Record)'
+      : brief.sowStatus === 'rejected' || approval?.status === 'rejected'
+      ? 'REVISION REQUESTED / REJECTED'
+      : brief.sowStatus === 'awaiting_approval'
+      ? 'AWAITING APPROVAL'
+      : 'DRAFT FOR APPROVAL';
   drawBody(
-    `Approval Status: ${approval ? 'WORKFLOW APPROVED (Non-Cryptographic Record)' : 'DRAFT FOR APPROVAL'}\n` +
+    `Approval Status: ${effectiveStatus}\n` +
       `Approved By: ${approval ? `${approval.approverName} (${approval.approverRole})` : 'Pending Approval'}\n` +
       `Client Representative: ${approval?.clientName || 'To Be Confirmed'}\n` +
       `Version Approved: v${verNum}   |   Approval Date: ${approval?.approvedAt ? formatDate(approval.approvedAt) : 'Pending'}\n` +

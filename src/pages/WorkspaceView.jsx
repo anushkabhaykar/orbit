@@ -64,6 +64,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     pipelineStage,
     pipelineChannel,
     pipelineError,
+    analysisJob,
     runAnalysis,
     runDocumentIngestion,
     replaceBriefInState,
@@ -254,6 +255,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
               activeStage={pipelineStage}
               channel={pipelineChannel}
               error={pipelineError}
+              job={analysisJob}
               onRetry={retryLastAnalysis}
               onCancel={cancelPipeline}
             />

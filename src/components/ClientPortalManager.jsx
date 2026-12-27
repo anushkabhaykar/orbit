@@ -319,6 +319,48 @@ export default function ClientPortalManager({ brief }) {
                   Revoke
                 </Button>
               )}
+              {Array.isArray(lk.answers) && lk.answers.length > 0 && (
+                <div
+                  style={{
+                    width: '100%',
+                    marginTop: 4,
+                    paddingTop: 6,
+                    borderTop: '1px dashed var(--border-default)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  {lk.answers.map((ans) => (
+                    <div
+                      key={ans.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <span>
+                        <strong>Reply:</strong> “{ans.answer}”
+                      </span>
+                      <Badge
+                        tone={
+                          ans.analysisStatus === 'applied'
+                            ? 'confirmed'
+                            : ans.analysisStatus === 'needs_review'
+                            ? 'unclear'
+                            : 'neutral'
+                        }
+                        mono
+                      >
+                        {ans.analysisStatus.toUpperCase()}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>

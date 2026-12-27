@@ -5,6 +5,7 @@ import { createBriefRepository } from './lib/briefRepository.js';
 import { createClientPortalRepository } from './lib/clientPortalRepository.js';
 import { createDatabase } from './lib/db.js';
 import { createDocumentRepository } from './lib/documentRepository.js';
+import { createJobRunner } from './lib/jobRunner.js';
 import { createPythonClient } from './lib/pythonClient.js';
 import { createVersionRepository } from './lib/versionRepository.js';
 import { createWorkspaceOwnerResolver } from './lib/workspaceOwner.js';
@@ -24,6 +25,7 @@ import { createAdminAuthRouter } from './routes/adminAuth.js';
 import { createBriefsRouter } from './routes/briefs.js';
 import { createClientPortalRouter } from './routes/clientPortal.js';
 import { createHealthRouter } from './routes/health.js';
+import { createJobsRouter } from './routes/jobs.js';
 
 export function createApp({
   config,
@@ -34,7 +36,8 @@ export function createApp({
   versionRepo = createVersionRepository(db),
   docRepo = createDocumentRepository(db, versionRepo),
   portalRepo = createClientPortalRepository(db, versionRepo),
-  workspaceOwnerResolver = createWorkspaceOwnerResolver(db, briefRepo),
+  workspaceOwnerResolver = createWorkspaceOwnerResolver(db, briefRepo, config),
+  jobRunner = createJobRunner({ db, briefRepo, docRepo, versionRepo, pythonClient }),
 } = {}) {
   const app = express();
 
@@ -48,9 +51,10 @@ export function createApp({
   app.use(createCsrfOriginGuard(config));
   app.use(cookieParser());
 
-  // Larger JSON body limits strictly scoped to /api/analyze and /api/ingest
+  // Larger JSON body limits strictly scoped to /api/analyze, /api/ingest, and /api/jobs/analyze
   app.use('/api/analyze', express.json({ limit: '8mb' }));
   app.use('/api/ingest', express.json({ limit: '25mb' }));
+  app.use('/api/jobs/analyze', express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '2mb' }));
 
   const limiters = createRateLimiters();
@@ -60,13 +64,21 @@ export function createApp({
 
   app.use('/api', limiters.apiLimiter);
   app.use('/api/health', createHealthRouter({ db, pythonClient, adminRepo }));
+  const clientPortalRouter = createClientPortalRouter({
+    briefRepo,
+    portalRepo,
+    pythonClient,
+    publicPortalLimiter: limiters.publicPortalLimiter,
+  });
+  app.use('/api/client-reply', clientPortalRouter);
+  app.use('/api/client/reply', clientPortalRouter);
   app.use(
-    '/api/client-reply',
-    createClientPortalRouter({
-      briefRepo,
-      portalRepo,
-      pythonClient,
-      publicPortalLimiter: limiters.publicPortalLimiter,
+    '/api/jobs',
+    createJobsRouter({
+      jobRunner,
+      adminRepo,
+      resolveWorkspaceActor,
+      analyzeLimiter: limiters.analyzeLimiter,
     })
   );
   app.use(

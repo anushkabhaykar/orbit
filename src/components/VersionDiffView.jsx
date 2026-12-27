@@ -2,15 +2,19 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
   CheckCircle2,
+  Eye,
   FileDown,
   GitCompare,
   History,
   ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import {
   approveBriefApi,
   compareBriefVersionsApi,
   fetchBriefVersionsApi,
+  rejectBriefApi,
+  submitBriefForApprovalApi,
 } from '../services/apiClient.js';
 import { formatDateTime } from '../utils/formatters.js';
 import Badge from './ui/Badge.jsx';
@@ -39,6 +43,11 @@ export default function VersionDiffView({
   const [assumptions, setAssumptions] = useState('');
   const [approvalNotes, setApprovalNotes] = useState('');
   const [approving, setApproving] = useState(false);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
+  const [previewSowOpen, setPreviewSowOpen] = useState(false);
+  const [inspectVersion, setInspectVersion] = useState(null);
 
   const loadData = useCallback(async () => {
     if (!brief?.id) return;
@@ -106,6 +115,40 @@ export default function VersionDiffView({
       toast.error(err?.message || 'Failed to record approval.');
     } finally {
       setApproving(false);
+    }
+  };
+
+  const handleSubmitForApproval = async () => {
+    setSubmittingReview(true);
+    try {
+      await submitBriefForApprovalApi(brief.id);
+      toast.info('SOW submitted for approval review.');
+      await loadData();
+    } catch (err) {
+      toast.error(err?.message || 'Unable to submit SOW for review.');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (rejectionReason.trim().length < 3) {
+      toast.warning('Enter a brief revision reason.');
+      return;
+    }
+    setRejecting(true);
+    try {
+      await rejectBriefApi(brief.id, {
+        reviewerName: approverName.trim() || user?.name || 'Reviewer',
+        rejectionReason: rejectionReason.trim(),
+      });
+      toast.info('SOW returned for revision.');
+      setRejectionReason('');
+      await loadData();
+    } catch (err) {
+      toast.error(err?.message || 'Failed to record revision request.');
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -324,26 +367,82 @@ export default function VersionDiffView({
             marginBottom: 14,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <ShieldCheck size={18} style={{ color: 'var(--confirmed-accent)' }} />
             <h3 style={{ fontSize: 15.5, fontWeight: 700 }}>
               Statement of Work (SOW) &amp; Scope Approval
             </h3>
+            <Badge
+              tone={
+                brief?.sowStatus === 'approved'
+                  ? 'confirmed'
+                  : brief?.sowStatus === 'rejected'
+                  ? 'missing'
+                  : 'unclear'
+              }
+              mono
+            >
+              {(brief?.sowStatus || latestApproval?.status || 'draft').toUpperCase().replace(/_/g, ' ')}
+            </Badge>
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={FileDown}
-            onClick={() =>
-              onExportSow?.(brief, {
-                approval: latestApproval,
-                latestVersion,
-              })
-            }
-          >
-            Export SOW PDF
-          </Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={submittingReview}
+              onClick={handleSubmitForApproval}
+            >
+              Submit for Approval
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Eye}
+              onClick={() => setPreviewSowOpen((p) => !p)}
+            >
+              {previewSowOpen ? 'Hide SOW Preview' : 'Preview SOW'}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={FileDown}
+              onClick={() =>
+                onExportSow?.(brief, {
+                  approval: latestApproval,
+                  latestVersion,
+                })
+              }
+            >
+              Export SOW PDF
+            </Button>
+          </div>
         </div>
+
+        {previewSowOpen && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: 14,
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--orbit-500)',
+              background: 'var(--bg-surface-subtle)',
+              fontSize: 12.5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>Statement of Work Preview — {brief.title}</strong>
+              <Badge tone="orbit" mono>v{latestVersion?.versionNumber || 1}</Badge>
+            </div>
+            <p><strong>Original Client Request:</strong> {(brief.rawText || '').slice(0, 280)}</p>
+            <p><strong>Scope Summary:</strong> {brief.summary || 'To Be Confirmed'}</p>
+            <p><strong>Deliverables:</strong> {(brief.deliverables || []).length} items · <strong>Confirmed Dimensions:</strong> {(brief.dimensions || []).filter((d) => d.status === 'confirmed').length}/{(brief.dimensions || []).length}</p>
+            <p><strong>Exclusions:</strong> {exclusions || latestApproval?.exclusions || 'Standard exclusions apply'}</p>
+            <p><strong>Assumptions:</strong> {assumptions || latestApproval?.assumptions || 'Standard assumptions apply'}</p>
+          </div>
+        )}
 
         <form onSubmit={handleApprove} style={{ display: 'grid', gap: 10 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
@@ -442,6 +541,35 @@ export default function VersionDiffView({
           </div>
         </form>
 
+        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder="Revision requested / rejection reason..."
+            value={rejectionReason}
+            onChange={(e) => setRejectionReason(e.target.value)}
+            style={{
+              flex: 1,
+              minWidth: 220,
+              height: 34,
+              padding: '0 10px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-default)',
+              background: 'var(--bg-surface-subtle)',
+              fontSize: 12.5,
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            icon={XCircle}
+            loading={rejecting}
+            onClick={handleReject}
+          >
+            Request Revision
+          </Button>
+        </div>
+
         {approvals.length > 0 && (
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {approvals.map((ap) => (
@@ -456,8 +584,11 @@ export default function VersionDiffView({
                   color: 'var(--confirmed-text)',
                 }}
               >
-                <strong>v{ap.versionNumber} Workflow Approved</strong> by {ap.approverName} ({ap.approverRole})
+                <strong>
+                  v{ap.versionNumber} {(ap.status || 'approved').toUpperCase()}
+                </strong> by {ap.approverName} ({ap.approverRole})
                 {ap.clientName ? ` for ${ap.clientName}` : ''} · {formatDateTime(ap.approvedAt)}
+                {ap.rejectionReason ? ` — Reason: ${ap.rejectionReason}` : ''}
               </div>
             ))}
           </div>
@@ -506,10 +637,54 @@ export default function VersionDiffView({
                   Updated by {v.actorName} · {formatDateTime(v.createdAt)}
                 </p>
               </div>
-              <Badge tone="confirmed" mono>{v.clarityScore}% clarity</Badge>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Badge tone="confirmed" mono>{v.clarityScore}% clarity</Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={Eye}
+                  onClick={() =>
+                    setInspectVersion((prev) =>
+                      prev?.id === v.id ? null : v
+                    )
+                  }
+                >
+                  {inspectVersion?.id === v.id ? 'Hide' : 'Inspect'}
+                </Button>
+              </div>
             </div>
           ))}
         </div>
+
+        {inspectVersion && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: 14,
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-default)',
+              background: 'var(--bg-surface-subtle)',
+              fontSize: 12.5,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <strong>Historical Snapshot v{inspectVersion.versionNumber} (Read-Only)</strong>
+              <span style={{ color: 'var(--text-muted)' }}>
+                {formatDateTime(inspectVersion.createdAt)}
+              </span>
+            </div>
+            <p style={{ marginBottom: 6 }}>
+              <strong>Summary:</strong> {inspectVersion.snapshot?.summary || 'Unavailable'}
+            </p>
+            <p>
+              <strong>Confirmed Dimensions:</strong>{' '}
+              {(inspectVersion.snapshot?.dimensions || [])
+                .filter((d) => d.status === 'confirmed')
+                .map((d) => `${d.name}: ${d.extractedValue}`)
+                .join(' | ') || 'None'}
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -15,75 +15,46 @@ echo         ORBIT - Brief Clarity Engine (Full Stack)
 echo       =============================================
 echo.
 
-REM 1. Ensure Node.js is available
+REM 1. Ensure Node.js and npm are available
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-    echo   [ERROR] Node.js is not installed or not in PATH.
-    echo   Download Node.js v20+ from https://nodejs.org/
+    echo   [ERROR] Node.js v20+ is not installed or not in PATH.
+    echo   Download Node.js LTS from https://nodejs.org/ and re-run s.bat.
     echo.
     pause
     exit /b 1
 )
 
-REM 2. Ensure psql is discoverable for this session (D:\postgre\bin fallback)
-where psql >nul 2>nul
+REM 2. Ensure Node.js dependencies exist (prefer npm ci when package-lock.json is present)
+if not exist "node_modules\vite\bin\vite.js" (
+    echo   [1/4] Installing Node.js dependencies...
+    if exist "package-lock.json" (
+        call npm ci
+        if %errorlevel% neq 0 call npm install
+    ) else (
+        call npm install
+    )
+    if %errorlevel% neq 0 (
+        echo   [ERROR] Node.js dependency installation failed.
+        pause
+        exit /b 1
+    )
+)
+
+REM 3. Ensure Python virtualenv exists AND all required modules (incl. python-docx, pymupdf, cv2) import cleanly
+call node "%ORBIT_ROOT%server\scripts\run-python.js" verify >nul 2>nul
 if %errorlevel% neq 0 (
-    if exist "D:\postgre\bin\psql.exe" (
-        set "PATH=%PATH%;D:\postgre\bin"
-    )
-)
-
-REM 3. Check PostgreSQL readiness (if pg_isready is available)
-where pg_isready >nul 2>nul
-if %errorlevel% equ 0 (
-    pg_isready -h 127.0.0.1 -p 5432 >nul 2>nul
-    if %errorlevel% neq 0 (
-        echo   [ERROR] PostgreSQL is not accepting connections on 127.0.0.1:5432.
-        echo   Start the Windows service ^(e.g. postgresql-x64-19^) and re-run ./s.bat.
-        echo.
-        pause
-        exit /b 1
-    )
-    echo   [OK] PostgreSQL is running on 127.0.0.1:5432
-)
-
-REM 4. Install Node.js dependencies (first run)
-if not exist "node_modules\" (
-    echo   [1/4] Installing Node.js dependencies ^(first run^)...
-    call npm install
+    echo   [2/4] Setting up or repairing Python environment ^& packages...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%ORBIT_ROOT%scripts\setup.ps1" -NonInteractive -SkipMigrate
     if %errorlevel% neq 0 (
         echo.
-        echo   [ERROR] npm install failed. Check your connection and try again.
+        echo   [ERROR] Python environment setup failed. Run .\doctor.bat for details.
         pause
         exit /b 1
     )
 )
 
-REM 5. Set up Python virtual environment & packages (first run)
-if not exist "python_service\.venv\Scripts\python.exe" (
-    echo   [2/4] Creating Python virtual environment ^(first run^)...
-    where python >nul 2>nul
-    if %errorlevel% neq 0 (
-        echo   [ERROR] Python 3.12+ is not installed or not in PATH.
-        pause
-        exit /b 1
-    )
-    python -m venv python_service\.venv
-    if %errorlevel% neq 0 (
-        echo   [ERROR] Could not create python_service\.venv
-        pause
-        exit /b 1
-    )
-    echo   [2/4] Installing Python FastAPI dependencies...
-    python_service\.venv\Scripts\python.exe -m pip install -r python_service\requirements.txt
-    if %errorlevel% neq 0 (
-        echo   [ERROR] Failed to install Python dependencies.
-        pause
-        exit /b 1
-    )
-)
-
-REM 6. Ensure .env exists with a generated INTERNAL_API_KEY
+REM 4. Ensure .env exists safely (never overwrites existing .env)
 if not exist ".env" (
     echo   [3/4] Generating .env with a random 256-bit INTERNAL_API_KEY...
     call npm run env:init
@@ -94,38 +65,43 @@ if not exist ".env" (
     )
 )
 
-REM 7. Verify DATABASE_URL password placeholder has been replaced
+REM 5. Verify DATABASE_URL placeholder has been replaced
 findstr /C:"CHANGE_ME_STRONG_PASSWORD" ".env" >nul 2>nul
 if %errorlevel% equ 0 (
     echo.
-    echo   [ACTION REQUIRED] Set your PostgreSQL password before starting:
+    echo   [ACTION REQUIRED] Set your PostgreSQL credentials before starting:
     echo.
-    echo   1. Create the least-privilege orbit_app role and orbit database:
-    echo      psql -U postgres -h localhost -p 5432 -v orbit_app_password="YOUR_STRONG_PASSWORD" -f server/scripts/setup-db.sql
+    echo   1. Run the guided PostgreSQL setup helper:
+    echo      powershell -NoProfile -ExecutionPolicy Bypass -File .\server\scripts\setup-db.ps1
     echo.
-    echo   2. Open .env and replace CHANGE_ME_STRONG_PASSWORD in DATABASE_URL
-    echo      with that same password.
-    echo.
-    echo   3. Re-run ./s.bat
+    echo   2. Or manually create the orbit_app role and update DATABASE_URL in .env.
+    echo   3. Re-run .\s.bat
     echo.
     pause
     exit /b 1
 )
 
-REM 8. Run PostgreSQL schema migrations
+REM 6. Check PostgreSQL reachability portably (without hardcoded install paths)
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". '%ORBIT_ROOT%scripts\_common.ps1'; $m = Read-DotEnvMap -RootDir '%ORBIT_ROOT%'; $ep = Get-DatabaseEndpointFromUrl (Get-OrbitSetting $m 'DATABASE_URL'); if (-not (Test-TcpPort -HostName $ep.Host -Port $ep.Port)) { Write-Host ('  [ERROR] PostgreSQL is not accepting connections on ' + $ep.Host + ':' + $ep.Port) -ForegroundColor Red; Write-Host '  Start your PostgreSQL Windows service (e.g. Services -> postgresql-x64-*) and re-run s.bat.' -ForegroundColor Yellow; exit 1 } else { Write-Host ('  [OK] PostgreSQL is running on ' + $ep.Host + ':' + $ep.Port) -ForegroundColor Green }"
+if %errorlevel% neq 0 (
+    echo.
+    pause
+    exit /b 1
+)
+
+REM 7. Run PostgreSQL schema migrations
 echo   [4/4] Checking PostgreSQL migrations...
 call npm run db:migrate
 if %errorlevel% neq 0 (
     echo.
     echo   [ERROR] PostgreSQL migration failed.
-    echo   Verify DATABASE_URL in .env matches the orbit_app role password
-    echo   created by server/scripts/setup-db.sql, then re-run ./s.bat.
+    echo   Run .\doctor.bat to diagnose database credentials and connectivity.
     echo.
     pause
     exit /b 1
 )
 
-REM 9. Launch Python FastAPI + Node.js API + Vite Frontend together
+REM 8. Launch Python FastAPI + Node.js API + Vite Frontend together
 echo.
 node "%ORBIT_ROOT%server\scripts\dev-all.js" %*
 set "ORBIT_EXIT=%errorlevel%"

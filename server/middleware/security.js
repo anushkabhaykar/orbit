@@ -244,10 +244,12 @@ export function createRequireAdminAuth(db, config) {
 }
 
 export function createResolveWorkspaceActor(workspaceOwnerResolver) {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     try {
       // Normal workspace access operates without user login/signup and ALWAYS resolves a non-admin 'user' actor.
-      const owner = await workspaceOwnerResolver.getDefaultWorkspaceOwner();
+      const owner = workspaceOwnerResolver.resolveForRequest
+        ? await workspaceOwnerResolver.resolveForRequest(req, res)
+        : await workspaceOwnerResolver.getDefaultWorkspaceOwner();
       req.user = { ...owner, role: 'user' };
       return next();
     } catch (err) {

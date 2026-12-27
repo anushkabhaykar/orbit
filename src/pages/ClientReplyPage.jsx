@@ -97,9 +97,14 @@ export default function ClientReplyPage() {
       setFeedbackByQ((prev) => ({
         ...prev,
         [q.id]: {
-          tone: res.analysisStatus === 'pending_ai' ? 'pending' : 'ok',
+          tone:
+            res.analysisStatus === 'needs_review' || res.analysisStatus === 'pending_ai'
+              ? 'pending'
+              : 'ok',
           text: res.duplicate
             ? 'Your identical response is already recorded.'
+            : res.analysisStatus === 'needs_review'
+            ? 'Your reply was saved, though it looks brief or ambiguous — the PM may follow up to confirm scope details.'
             : res.analysisStatus === 'pending_ai'
             ? 'Your reply was saved safely. Scope recalculation is pending AI availability.'
             : 'Thank you! Your clarification has been saved to the project brief.',
@@ -240,9 +245,11 @@ export default function ClientReplyPage() {
                       <Badge tone={pMeta.tone} mono>{pMeta.code}</Badge>
                       <Badge tone="neutral" mono>{q.dimension || 'Scope'}</Badge>
                     </div>
-                    {isResolved && (
+                    {isResolved ? (
                       <Badge tone="confirmed" mono dot>ANSWERED</Badge>
-                    )}
+                    ) : q.status === 'needs_review' ? (
+                      <Badge tone="unclear" mono dot>NEEDS REVIEW</Badge>
+                    ) : null}
                   </div>
 
                   <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
@@ -336,6 +343,42 @@ export default function ClientReplyPage() {
                 </section>
               );
             })}
+
+            {(portal.questions || []).length > 1 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  paddingTop: 4,
+                }}
+              >
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon={Send}
+                  loading={submittingId === '__batch__'}
+                  onClick={async () => {
+                    const targets = (portal.questions || []).filter(
+                      (q) => (drafts[q.id] || '').trim().length >= 2 && q.answer !== (drafts[q.id] || '').trim()
+                    );
+                    if (targets.length === 0) {
+                      setFeedbackByQ((prev) => ({ ...prev }));
+                      return;
+                    }
+                    setSubmittingId('__batch__');
+                    try {
+                      for (const q of targets) {
+                        await handleSubmitAnswer(q);
+                      }
+                    } finally {
+                      setSubmittingId(null);
+                    }
+                  }}
+                >
+                  Submit All Drafted Replies
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </main>

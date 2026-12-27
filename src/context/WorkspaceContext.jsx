@@ -11,19 +11,21 @@ import { toast } from 'react-toastify';
 import { DEFAULT_THEME, MAX_SAVED_BRIEFS, PIPELINE_STAGES, STORAGE_KEYS } from '../data/constants.js';
 import { applyTheme, getStartupTheme } from '../utils/theme.js';
 import {
-  analyzeProjectRequest,
   deleteBriefApi,
+  enqueueAnalysisJobApi,
   fetchAdminMe,
   fetchApiHealth,
   fetchBriefsApi,
+  fetchJobStatusApi,
   fetchNotificationsApi,
   importLocalBriefsApi,
-  ingestDocumentsApi,
   loginAdmin,
+  loginDemoAdmin,
   logoutAdmin,
   markNotificationsReadApi,
   patchBriefApi,
   resolveQuestionApi,
+  retryJobApi,
 } from '../services/apiClient.js';
 import { validateRequestInput } from '../utils/validators.js';
 import { exportBriefToPdf, exportSowPdf, triggerPrintView } from '../utils/pdfExporter.js';
@@ -80,6 +82,7 @@ export function WorkspaceProvider({ children }) {
   const [pipelineStage, setPipelineStage] = useState(0);
   const [pipelineChannel, setPipelineChannel] = useState('WhatsApp');
   const [pipelineError, setPipelineError] = useState(null);
+  const [analysisJob, setAnalysisJob] = useState(null);
   const [lastPayload, setLastPayload] = useState(null);
 
   // UI overlays
@@ -98,6 +101,8 @@ export function WorkspaceProvider({ children }) {
   const [saveState, setSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const saveTimerRef = useRef(null);
   const stageTimersRef = useRef([]);
+  const jobStreamRef = useRef(null);
+  const jobPollRef = useRef(null);
 
   // Always initialize storage to Light Mode on startup so refreshes/restarts open in Light Mode
   useEffect(() => {
@@ -139,16 +144,48 @@ export function WorkspaceProvider({ children }) {
     [refreshNotifications]
   );
 
-  // Poll PM notifications cleanly across open workspace sessions
+  // Real-time PM notifications via SSE with clean polling fallback
   useEffect(() => {
     if (workspaceLoading) return undefined;
     refreshNotifications();
+
+    let source = null;
+    if (typeof EventSource !== 'undefined') {
+      try {
+        source = new EventSource('/api/notifications/stream', { withCredentials: true });
+        source.addEventListener('notification', (ev) => {
+          try {
+            const note = JSON.parse(ev.data);
+            setNotifications((prev) => [note, ...prev.filter((p) => p.id !== note.id)].slice(0, 30));
+            setUnreadNotifications((c) => c + 1);
+            if (
+              ['client_answer', 'question_resolved', 'clarification_insufficient'].includes(
+                note?.eventType
+              )
+            ) {
+              fetchBriefsApi(MAX_SAVED_BRIEFS)
+                .then((items) => setBriefs(items))
+                .catch(() => {});
+            }
+          } catch {
+            // Ignore malformed SSE payload
+          }
+        });
+      } catch {
+        source = null;
+      }
+    }
+
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         refreshNotifications();
       }
     }, 25_000);
-    return () => clearInterval(interval);
+
+    return () => {
+      clearInterval(interval);
+      if (source) source.close();
+    };
   }, [workspaceLoading, refreshNotifications]);
 
   const handlePossibleAuthError = useCallback(
@@ -196,6 +233,8 @@ export function WorkspaceProvider({ children }) {
       mounted = false;
       stageTimersRef.current.forEach(clearTimeout);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (jobStreamRef.current) jobStreamRef.current.close();
+      if (jobPollRef.current) clearInterval(jobPollRef.current);
     };
   }, []);
 
@@ -208,6 +247,13 @@ export function WorkspaceProvider({ children }) {
     const signedInAdmin = await loginAdmin({ email, password });
     setAdminUser(signedInAdmin);
     toast.success(`Signed in as Administrator (${signedInAdmin.email}).`);
+    return signedInAdmin;
+  }, []);
+
+  const loginDemoAdminSession = useCallback(async () => {
+    const signedInAdmin = await loginDemoAdmin();
+    setAdminUser(signedInAdmin);
+    toast.success(`Signed in as Demo Administrator (${signedInAdmin.email}).`);
     return signedInAdmin;
   }, []);
 
@@ -279,13 +325,115 @@ export function WorkspaceProvider({ children }) {
     });
   }, []);
 
-  const clearPipelineTimers = () => {
+  const clearPipelineTimers = useCallback(() => {
     stageTimersRef.current.forEach(clearTimeout);
     stageTimersRef.current = [];
-  };
+    if (jobStreamRef.current) {
+      jobStreamRef.current.close();
+      jobStreamRef.current = null;
+    }
+    if (jobPollRef.current) {
+      clearInterval(jobPollRef.current);
+      jobPollRef.current = null;
+    }
+  }, []);
+
+  const mapJobToUiStage = useCallback((job) => {
+    if (!job) return 0;
+    if (job.status === 'completed') return PIPELINE_STAGES.length;
+    const p = Number(job.progressPercent ?? job.progress ?? 0);
+    if (p < 20) return 0;
+    if (p < 42) return 1;
+    if (p < 65) return 2;
+    if (p < 85) return 3;
+    return 4;
+  }, []);
+
+  const trackBackgroundJob = useCallback(
+    (initialJob, { isDocumentBatch = false } = {}) =>
+      new Promise((resolve) => {
+        let settled = false;
+
+        const finishWithJob = async (job) => {
+          if (settled || !job) return;
+          setAnalysisJob(job);
+          setPipelineStage(mapJobToUiStage(job));
+
+          if (job.status === 'completed') {
+            settled = true;
+            clearPipelineTimers();
+            const items = await fetchBriefsApi(MAX_SAVED_BRIEFS).catch(() => []);
+            const targetBrief =
+              (job.briefId && items.find((b) => b.id === job.briefId)) ||
+              items[0] ||
+              null;
+            if (items.length > 0) setBriefs(items);
+            if (targetBrief) setActiveBriefId(targetBrief.id);
+            setIsAnalyzing(false);
+
+            const conflictCount = Number(job.result?.contradictionCount || 0);
+            if (conflictCount > 0) {
+              toast.warning(
+                `Ingested ${job.result?.fileCount || 1} file(s). ${conflictCount} contradiction(s) flagged for review!`
+              );
+              refreshNotifications();
+            } else {
+              toast.success(
+                isDocumentBatch
+                  ? 'Multi-modal documents analyzed & saved to PostgreSQL.'
+                  : 'Analysis complete & saved to PostgreSQL.'
+              );
+            }
+            resolve({ ok: true, brief: targetBrief, job });
+          } else if (job.status === 'failed') {
+            settled = true;
+            clearPipelineTimers();
+            const message = job.errorMessage || 'Analysis job failed. You can resume from the last checkpoint.';
+            setPipelineError(message);
+            toast.error(message);
+            resolve({ ok: false, error: message, job });
+          }
+        };
+
+        if (initialJob?.status === 'completed' || initialJob?.status === 'failed') {
+          finishWithJob(initialJob);
+          return;
+        }
+
+        if (typeof EventSource !== 'undefined') {
+          try {
+            const es = new EventSource(
+              `/api/jobs/${encodeURIComponent(initialJob.id)}/stream`,
+              { withCredentials: true }
+            );
+            jobStreamRef.current = es;
+            es.addEventListener('job', (ev) => {
+              try {
+                const snapshot = JSON.parse(ev.data);
+                finishWithJob(snapshot);
+              } catch {
+                // Ignore malformed event
+              }
+            });
+          } catch {
+            // Fall through to interval polling
+          }
+        }
+
+        jobPollRef.current = setInterval(async () => {
+          try {
+            const res = await fetchJobStatusApi(initialJob.id);
+            if (res?.job) await finishWithJob(res.job);
+          } catch {
+            // Keep trying until timeout or SSE resolves
+          }
+        }, 1200);
+      }),
+    [clearPipelineTimers, mapJobToUiStage, refreshNotifications]
+  );
 
   /**
-   * Runs the 5-stage analysis pipeline via Node.js API -> Python FastAPI -> PostgreSQL.
+   * Runs the checkpointed asynchronous analysis pipeline via /api/jobs/analyze + SSE.
    */
   const runAnalysis = useCallback(
     async (payload) => {
@@ -299,35 +447,14 @@ export function WorkspaceProvider({ children }) {
       setLastPayload(payload);
       setPipelineChannel(payload.channel || 'WhatsApp');
       setPipelineError(null);
+      setAnalysisJob(null);
       setPipelineStage(0);
       setIsAnalyzing(true);
 
-      PIPELINE_STAGES.slice(1).forEach((_, i) => {
-        const timer = setTimeout(() => {
-          setPipelineStage(i + 1);
-        }, (i + 1) * 340);
-        stageTimersRef.current.push(timer);
-      });
-
       try {
-        const [result] = await Promise.all([
-          analyzeProjectRequest(payload),
-          new Promise((resolve) => setTimeout(resolve, 1200)),
-        ]);
-
-        clearPipelineTimers();
-        setPipelineStage(PIPELINE_STAGES.length);
-
-        const newBrief = result.brief;
-        setBriefs((prev) => {
-          const filtered = prev.filter((item) => item.id !== newBrief.id);
-          return [newBrief, ...filtered].slice(0, MAX_SAVED_BRIEFS);
-        });
-        setActiveBriefId(newBrief.id);
-        setIsAnalyzing(false);
-
-        toast.success('Analysis complete & saved to PostgreSQL.');
-        return { ok: true, brief: newBrief };
+        const { job } = await enqueueAnalysisJobApi(payload);
+        setAnalysisJob(job);
+        return await trackBackgroundJob(job, { isDocumentBatch: false });
       } catch (err) {
         clearPipelineTimers();
         if (handlePossibleAuthError(err)) {
@@ -340,7 +467,7 @@ export function WorkspaceProvider({ children }) {
         return { ok: false, error: message };
       }
     },
-    [handlePossibleAuthError]
+    [clearPipelineTimers, handlePossibleAuthError, trackBackgroundJob]
   );
 
   const runDocumentIngestion = useCallback(
@@ -355,43 +482,14 @@ export function WorkspaceProvider({ children }) {
       setLastPayload(payload);
       setPipelineChannel(payload.channel || 'Email');
       setPipelineError(null);
+      setAnalysisJob(null);
       setPipelineStage(0);
       setIsAnalyzing(true);
 
-      PIPELINE_STAGES.slice(1).forEach((_, i) => {
-        const timer = setTimeout(() => {
-          setPipelineStage(i + 1);
-        }, (i + 1) * 340);
-        stageTimersRef.current.push(timer);
-      });
-
       try {
-        const [result] = await Promise.all([
-          ingestDocumentsApi(payload),
-          new Promise((resolve) => setTimeout(resolve, 1100)),
-        ]);
-
-        clearPipelineTimers();
-        setPipelineStage(PIPELINE_STAGES.length);
-
-        const newBrief = result.brief;
-        setBriefs((prev) => {
-          const filtered = prev.filter((item) => item.id !== newBrief.id);
-          return [newBrief, ...filtered].slice(0, MAX_SAVED_BRIEFS);
-        });
-        setActiveBriefId(newBrief.id);
-        setIsAnalyzing(false);
-
-        const conflictCount = (result.contradictions || []).length;
-        if (conflictCount > 0) {
-          toast.warning(
-            `Ingested ${result.files?.length || 1} file(s). ${conflictCount} contradiction(s) flagged for review!`
-          );
-          refreshNotifications();
-        } else {
-          toast.success('Multi-modal documents analyzed & saved to PostgreSQL.');
-        }
-        return { ok: true, brief: newBrief, result };
+        const { job } = await enqueueAnalysisJobApi(payload);
+        setAnalysisJob(job);
+        return await trackBackgroundJob(job, { isDocumentBatch: true });
       } catch (err) {
         clearPipelineTimers();
         if (handlePossibleAuthError(err)) {
@@ -404,7 +502,7 @@ export function WorkspaceProvider({ children }) {
         return { ok: false, error: message };
       }
     },
-    [handlePossibleAuthError, refreshNotifications]
+    [clearPipelineTimers, handlePossibleAuthError, trackBackgroundJob]
   );
 
   const replaceBriefInState = useCallback((updatedBrief) => {
@@ -430,21 +528,39 @@ export function WorkspaceProvider({ children }) {
     [activeBrief]
   );
 
-  const retryLastAnalysis = useCallback(() => {
+  const retryLastAnalysis = useCallback(async () => {
+    if (analysisJob?.id && analysisJob.status === 'failed') {
+      clearPipelineTimers();
+      setPipelineError(null);
+      setIsAnalyzing(true);
+      try {
+        const { job } = await retryJobApi(analysisJob.id);
+        setAnalysisJob(job);
+        return await trackBackgroundJob(job, {
+          isDocumentBatch: Boolean(lastPayload?.files?.length),
+        });
+      } catch (err) {
+        const message = err?.message || 'Retry failed.';
+        setPipelineError(message);
+        toast.error(message);
+        return { ok: false, error: message };
+      }
+    }
     if (lastPayload) {
       if (Array.isArray(lastPayload.files) && lastPayload.files.length > 0) {
         return runDocumentIngestion(lastPayload);
       }
       return runAnalysis(lastPayload);
     }
-    return Promise.resolve({ ok: false });
-  }, [lastPayload, runAnalysis, runDocumentIngestion]);
+    return { ok: false };
+  }, [analysisJob, clearPipelineTimers, lastPayload, runAnalysis, runDocumentIngestion, trackBackgroundJob]);
 
   const cancelPipeline = useCallback(() => {
     clearPipelineTimers();
     setIsAnalyzing(false);
     setPipelineError(null);
-  }, []);
+    setAnalysisJob(null);
+  }, [clearPipelineTimers]);
 
   /**
    * Updates the active brief optimistically and persists changes via debounced PATCH to PostgreSQL.
@@ -597,6 +713,7 @@ export function WorkspaceProvider({ children }) {
       adminAuthLoading,
       workspaceLoading,
       loginAdminSession,
+      loginDemoAdminSession,
       logoutAdminSession,
       briefs,
       activeBrief,
@@ -616,6 +733,7 @@ export function WorkspaceProvider({ children }) {
       pipelineStage,
       pipelineChannel,
       pipelineError,
+      analysisJob,
       runAnalysis,
       retryLastAnalysis,
       cancelPipeline,
@@ -645,6 +763,7 @@ export function WorkspaceProvider({ children }) {
       adminAuthLoading,
       workspaceLoading,
       loginAdminSession,
+      loginDemoAdminSession,
       logoutAdminSession,
       briefs,
       activeBrief,
@@ -663,6 +782,7 @@ export function WorkspaceProvider({ children }) {
       pipelineStage,
       pipelineChannel,
       pipelineError,
+      analysisJob,
       runAnalysis,
       runDocumentIngestion,
       replaceBriefInState,

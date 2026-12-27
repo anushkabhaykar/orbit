@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { emitUserNotification } from './notificationHub.js';
 
 export function buildCanonicalSnapshot(brief) {
   return {
@@ -412,6 +413,14 @@ export function createVersionRepository(db) {
 
     async approveBrief(userId, actorName, brief, payload) {
       return db.withTransaction(async (client) => {
+        // Supersede any previous active approval for this brief
+        await client.query(
+          `UPDATE brief_approvals
+           SET status = 'superseded', superseded_at = NOW()
+           WHERE brief_id = $1 AND status = 'approved'`,
+          [brief.id]
+        );
+
         // Ensure a version exists for the brief
         await recordVersionWithClient(client, {
           brief,
@@ -435,8 +444,8 @@ export function createVersionRepository(db) {
         const inserted = await client.query(
           `INSERT INTO brief_approvals
             (brief_id, version_number, approved_by_user_id, approver_name, approver_role,
-             client_name, approval_notes, exclusions, assumptions)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             client_name, approval_notes, exclusions, assumptions, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'approved')
            RETURNING *`,
           [
             brief.id,
@@ -449,6 +458,11 @@ export function createVersionRepository(db) {
             payload.exclusions || '',
             payload.assumptions || '',
           ]
+        );
+
+        await client.query(
+          `UPDATE briefs SET sow_status = 'approved', updated_at = NOW() WHERE id = $1`,
+          [brief.id]
         );
 
         const row = inserted.rows[0];
@@ -476,6 +490,104 @@ export function createVersionRepository(db) {
           approvalNotes: row.approval_notes,
           exclusions: row.exclusions,
           assumptions: row.assumptions,
+          status: row.status || 'approved',
+          rejectionReason: row.rejection_reason || '',
+          supersededAt: row.superseded_at ? new Date(row.superseded_at).toISOString() : null,
+          approvedAt: new Date(row.approved_at).toISOString(),
+        };
+      });
+    },
+
+    async submitForApproval(userId, actorName, brief) {
+      return db.withTransaction(async (client) => {
+        await client.query(
+          `UPDATE briefs SET sow_status = 'awaiting_approval', updated_at = NOW() WHERE id = $1`,
+          [brief.id]
+        );
+        const ver = await recordVersionWithClient(client, {
+          brief: { ...brief, sowStatus: 'awaiting_approval' },
+          actorUserId: userId,
+          actorName,
+          changeSource: 'brief_edit',
+          changeReason: 'Submitted Statement of Work for sign-off review',
+          force: true,
+        });
+        await recordBriefAudit(client, {
+          briefId: brief.id,
+          versionNumber: ver.versionNumber,
+          actorUserId: userId,
+          actorLabel: actorName,
+          action: 'brief.submitted_for_approval',
+          source: 'workspace',
+          details: {},
+        });
+        return { sowStatus: 'awaiting_approval', versionNumber: ver.versionNumber };
+      });
+    },
+
+    async rejectBrief(userId, actorName, brief, { reviewerName, rejectionReason }) {
+      return db.withTransaction(async (client) => {
+        await client.query(
+          `UPDATE brief_approvals
+           SET status = 'superseded', superseded_at = NOW()
+           WHERE brief_id = $1 AND status = 'approved'`,
+          [brief.id]
+        );
+
+        const ver = await recordVersionWithClient(client, {
+          brief: { ...brief, sowStatus: 'rejected' },
+          actorUserId: userId,
+          actorName: reviewerName || actorName,
+          changeSource: 'brief_edit',
+          changeReason: `SOW Revision Requested (${reviewerName}): ${rejectionReason}`,
+          force: true,
+        });
+
+        const inserted = await client.query(
+          `INSERT INTO brief_approvals
+            (brief_id, version_number, approved_by_user_id, approver_name, approver_role,
+             client_name, approval_notes, exclusions, assumptions, status, rejection_reason)
+           VALUES ($1, $2, $3, $4, 'Reviewer', '', $5, '', '', 'rejected', $6)
+           RETURNING *`,
+          [
+            brief.id,
+            ver.versionNumber,
+            userId,
+            reviewerName,
+            rejectionReason,
+            rejectionReason,
+          ]
+        );
+
+        await client.query(
+          `UPDATE briefs SET sow_status = 'rejected', updated_at = NOW() WHERE id = $1`,
+          [brief.id]
+        );
+
+        await recordBriefAudit(client, {
+          briefId: brief.id,
+          versionNumber: ver.versionNumber,
+          actorUserId: userId,
+          actorLabel: reviewerName || actorName,
+          action: 'brief.rejected',
+          source: 'workspace',
+          details: { reviewerName, rejectionReason },
+        });
+
+        const row = inserted.rows[0];
+        return {
+          id: Number(row.id),
+          briefId: row.brief_id,
+          versionNumber: row.version_number,
+          approverName: row.approver_name,
+          approverRole: row.approver_role,
+          clientName: row.client_name,
+          approvalNotes: row.approval_notes,
+          exclusions: row.exclusions,
+          assumptions: row.assumptions,
+          status: row.status || 'rejected',
+          rejectionReason: row.rejection_reason || rejectionReason,
+          supersededAt: null,
           approvedAt: new Date(row.approved_at).toISOString(),
         };
       });
@@ -484,7 +596,8 @@ export function createVersionRepository(db) {
     async listApprovals(briefId) {
       const { rows } = await db.query(
         `SELECT id, brief_id, version_number, approver_name, approver_role,
-                client_name, approval_notes, exclusions, assumptions, approved_at
+                client_name, approval_notes, exclusions, assumptions,
+                status, rejection_reason, superseded_at, approved_at
          FROM brief_approvals
          WHERE brief_id = $1
          ORDER BY approved_at DESC, id DESC`,
@@ -500,27 +613,46 @@ export function createVersionRepository(db) {
         approvalNotes: r.approval_notes,
         exclusions: r.exclusions,
         assumptions: r.assumptions,
+        status: r.status || 'approved',
+        rejectionReason: r.rejection_reason || '',
+        supersededAt: r.superseded_at ? new Date(r.superseded_at).toISOString() : null,
         approvedAt: new Date(r.approved_at).toISOString(),
       }));
     },
 
     async addNotification(queryable, { userId, briefId = null, eventType, title, message, metadata = {} }) {
+      const payload = {
+        briefId,
+        eventType: String(eventType || 'info').slice(0, 80),
+        title: String(title || '').slice(0, 200),
+        message: String(message || '').slice(0, 600),
+        metadata: metadata || {},
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
       try {
-        await queryable.query(
+        const res = await queryable.query(
           `INSERT INTO pm_notifications (user_id, brief_id, event_type, title, message, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+           RETURNING id, created_at`,
           [
             userId,
             briefId,
-            String(eventType || 'info').slice(0, 80),
-            String(title || '').slice(0, 200),
-            String(message || '').slice(0, 600),
-            JSON.stringify(metadata || {}),
+            payload.eventType,
+            payload.title,
+            payload.message,
+            JSON.stringify(payload.metadata),
           ]
         );
+        if (res.rows[0]) {
+          payload.id = Number(res.rows[0].id);
+          payload.createdAt = new Date(res.rows[0].created_at).toISOString();
+        }
       } catch {
         // Non-fatal in mock test envs
       }
+      emitUserNotification(userId, payload);
+      return payload;
     },
 
     async listNotifications(userId, limit = 30) {

@@ -47,6 +47,7 @@ export default function SourcesAndConflictsView({
   const [uploading, setUploading] = useState(false);
   const [customDrafts, setCustomDrafts] = useState({});
   const [resolvingId, setResolvingId] = useState(null);
+  const [expandedTextFileId, setExpandedTextFileId] = useState(null);
   const fileInputRef = useRef(null);
 
   const loadSources = useCallback(async () => {
@@ -441,19 +442,70 @@ export default function SourcesAndConflictsView({
                       {f.extractionError}
                     </p>
                   )}
+                  {f.extractedText && (
+                    <div style={{ marginTop: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedTextFileId((prev) => (prev === f.id ? null : f.id))
+                        }
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--orbit-500)',
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                        }}
+                      >
+                        {expandedTextFileId === f.id
+                          ? 'Hide extracted text preview'
+                          : 'View extracted text'}
+                      </button>
+                      {expandedTextFileId === f.id && (
+                        <pre
+                          style={{
+                            marginTop: 6,
+                            padding: 8,
+                            maxHeight: 140,
+                            overflow: 'auto',
+                            borderRadius: 'var(--radius-sm)',
+                            border: '1px solid var(--border-default)',
+                            background: 'var(--bg-surface)',
+                            fontSize: 11.5,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          {f.extractedText.slice(0, 1500)}
+                        </pre>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <Badge
-                  tone={
-                    f.extractionStatus === 'extracted'
-                      ? 'confirmed'
-                      : f.extractionStatus === 'partial' || f.extractionStatus === 'ocr_required'
-                      ? 'unclear'
-                      : 'missing'
-                  }
-                  mono
-                >
-                  {f.extractionStatus.toUpperCase()}
-                </Badge>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {f.extractionStatus !== 'extracted' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Re-upload File
+                    </Button>
+                  )}
+                  <Badge
+                    tone={
+                      f.extractionStatus === 'extracted'
+                        ? 'confirmed'
+                        : f.extractionStatus === 'partial' || f.extractionStatus === 'ocr_required'
+                        ? 'unclear'
+                        : 'missing'
+                    }
+                    mono
+                  >
+                    {f.extractionStatus.toUpperCase()}
+                  </Badge>
+                </div>
               </div>
             ))}
           </div>
@@ -506,6 +558,19 @@ export default function SourcesAndConflictsView({
                   <Badge tone="neutral" mono>
                     BBox: {ev.boundingBox ? 'Available' : 'Unavailable'}
                   </Badge>
+                  {ev.extractionMethod && (
+                    <Badge tone="neutral" mono>
+                      {ev.extractionMethod.toUpperCase()}
+                    </Badge>
+                  )}
+                  {ev.ocrConfidence !== null && ev.ocrConfidence !== undefined && (
+                    <Badge
+                      tone={ev.ocrConfidence < 65 ? 'unclear' : 'confirmed'}
+                      mono
+                    >
+                      OCR {ev.ocrConfidence}%{ev.ocrConfidence < 65 ? ' · Review' : ''}
+                    </Badge>
+                  )}
                   {ev.similarityType !== 'unique' && (
                     <Badge tone="unclear" mono>
                       {ev.similarityType === 'exact_duplicate'

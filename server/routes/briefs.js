@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { logActivity, logAiUsage } from '../lib/auditLogger.js';
+import { subscribeUser } from '../lib/notificationHub.js';
 import {
   AnalyzeRequestSchema,
   BriefApprovalSchema,
   BriefIdSchema,
   BriefPatchSchema,
+  BriefRejectSchema,
   ClientReplyLinkCreateSchema,
   ContradictionResolveSchema,
   ImportBriefsRequestSchema,
@@ -441,6 +443,72 @@ export function createBriefsRouter({
     }
   });
 
+  router.post('/briefs/:id/submit-approval', async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+    const idParsed = BriefIdSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      return res.status(400).json({ error: 'Invalid brief identifier.' });
+    }
+    try {
+      const brief = await briefRepo.getBriefByIdForUser(req.user.id, idParsed.data);
+      if (!brief) return res.status(404).json({ error: 'Brief not found.' });
+
+      const result = await versionRepo.submitForApproval(
+        req.user.id,
+        req.user.name || req.user.email,
+        brief
+      );
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.submitted_for_approval',
+        targetType: 'brief',
+        targetId: brief.id,
+        details: { versionNumber: result.versionNumber },
+      });
+      return res.json(result);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.post('/briefs/:id/reject', async (req, res, next) => {
+    if (await ensureNotInMaintenance(req, res)) return;
+    const idParsed = BriefIdSchema.safeParse(req.params.id);
+    if (!idParsed.success) {
+      return res.status(400).json({ error: 'Invalid brief identifier.' });
+    }
+    const bodyParsed = BriefRejectSchema.safeParse(req.body);
+    if (!bodyParsed.success) {
+      return res.status(400).json({
+        error: bodyParsed.error.issues[0]?.message || 'Invalid rejection payload.',
+      });
+    }
+    try {
+      const brief = await briefRepo.getBriefByIdForUser(req.user.id, idParsed.data);
+      if (!brief) return res.status(404).json({ error: 'Brief not found.' });
+
+      const rejection = await versionRepo.rejectBrief(
+        req.user.id,
+        req.user.name || req.user.email,
+        brief,
+        bodyParsed.data
+      );
+      await logActivity(db, {
+        actorUserId: req.user.id,
+        action: 'brief.rejected',
+        targetType: 'brief',
+        targetId: brief.id,
+        details: {
+          versionNumber: rejection.versionNumber,
+          reviewerName: rejection.approverName,
+        },
+      });
+      return res.status(201).json({ rejection, sowStatus: 'rejected' });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Multi-Modal Document & Screenshot Ingestion + Contradictions
   // ---------------------------------------------------------------------------
@@ -628,7 +696,7 @@ export function createBriefsRouter({
       return res.status(201).json({
         link,
         token,
-        sharePath: `/client-reply/${token}`,
+        sharePath: `/client/reply/${token}`,
       });
     } catch (err) {
       return next(err);
@@ -668,6 +736,29 @@ export function createBriefsRouter({
     } catch (err) {
       return next(err);
     }
+  });
+
+  router.get('/notifications/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+    const unsubscribe = subscribeUser(req.user.id, (notification) => {
+      res.write(`event: notification\n`);
+      res.write(`data: ${JSON.stringify(notification)}\n\n`);
+    });
+
+    const heartbeat = setInterval(() => {
+      res.write(': heartbeat\n\n');
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
   });
 
   router.post('/notifications/read', async (req, res, next) => {

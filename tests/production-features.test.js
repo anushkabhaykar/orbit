@@ -159,17 +159,21 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
       }
 
       if (q.startsWith('INSERT INTO brief_approvals')) {
+        const isRejected = q.includes("'rejected'");
         const row = {
           id: seq++,
           brief_id: params[0],
           version_number: params[1],
           approved_by_user_id: params[2],
           approver_name: params[3],
-          approver_role: params[4],
-          client_name: params[5],
-          approval_notes: params[6],
-          exclusions: params[7],
-          assumptions: params[8],
+          approver_role: isRejected ? 'Reviewer' : params[4],
+          client_name: isRejected ? '' : params[5],
+          approval_notes: isRejected ? params[4] : params[6],
+          exclusions: isRejected ? '' : params[7],
+          assumptions: isRejected ? '' : params[8],
+          status: isRejected ? 'rejected' : 'approved',
+          rejection_reason: isRejected ? params[5] : '',
+          superseded_at: null,
           approved_at: new Date(),
         };
         approvals.push(row);
@@ -278,9 +282,36 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
         if (b) {
           b.questions = b.questions.map((item) =>
             item.id === targetId
-              ? { ...item, answer: params[0], status: q.includes("'open'") ? 'open' : params[1] }
+              ? {
+                  ...item,
+                  answer: params[0],
+                  status: q.includes("'needs_review'")
+                    ? 'needs_review'
+                    : q.includes("'open'")
+                    ? 'open'
+                    : params[1],
+                }
               : item
           );
+        }
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (q.startsWith('UPDATE brief_approvals SET status = \'superseded\'')) {
+        for (const ap of approvals) {
+          if (ap.brief_id === params[0] && (ap.status || 'approved') === 'approved') {
+            ap.status = 'superseded';
+            ap.superseded_at = new Date();
+          }
+        }
+        return { rows: [], rowCount: 1 };
+      }
+
+      if (q.startsWith('UPDATE briefs SET sow_status')) {
+        const b = briefs.get(params[0]);
+        if (b) {
+          const m = q.match(/sow_status = '([a-z_]+)'/i);
+          if (m) b.sowStatus = m[1];
         }
         return { rows: [], rowCount: 1 };
       }
@@ -746,5 +777,95 @@ test('Version History, Scope Diff, Contradiction Resolution, and SOW PDF Export 
       fs.unlinkSync(path.resolve(process.cwd(), sowFile));
     }
     await closeServer(server);
+  }
+});
+
+test('Client reply portal marks ambiguous replies needs_review and SOW lifecycle tracks submit/approve/reject', async () => {
+  const env = createProdTestEnv();
+  const server = await startServer(env.app);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const analyzeRes = await fetch(`${baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rawText: 'Need a modern web store ASAP.', channel: 'WhatsApp' }),
+    });
+    const { brief } = await analyzeRes.json();
+    const targetQ = brief.questions[0];
+
+    const linkRes = await fetch(`${baseUrl}/api/briefs/${brief.id}/client-links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedQuestionIds: [targetQ.id] }),
+    });
+    const { token, sharePath } = await linkRes.json();
+    assert.match(sharePath, /^\/client\/reply\//);
+
+    // Public alias /api/client/reply/:token works and flags "ok" as needs_review
+    const openAlias = await fetch(`${baseUrl}/api/client/reply/${token}`);
+    assert.equal(openAlias.status, 200);
+
+    const lowSignalRes = await fetch(`${baseUrl}/api/client/reply/${token}/answers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId: targetQ.id, answer: 'ok' }),
+    });
+    assert.equal(lowSignalRes.status, 201);
+    const lowData = await lowSignalRes.json();
+    assert.equal(lowData.analysisStatus, 'needs_review');
+    assert.equal(lowData.question.status, 'needs_review');
+    assert.equal(lowData.question.answer, 'ok');
+
+    // Submit SOW -> Approve -> Reject cleanly updates lifecycle
+    const subRes = await fetch(`${baseUrl}/api/briefs/${brief.id}/submit-approval`, { method: 'POST' });
+    assert.equal(subRes.status, 200);
+    assert.equal((await subRes.json()).sowStatus, 'awaiting_approval');
+
+    const appRes = await fetch(`${baseUrl}/api/briefs/${brief.id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approverName: 'Jane PM', clientName: 'Acme Corp' }),
+    });
+    assert.equal(appRes.status, 201);
+
+    const rejRes = await fetch(`${baseUrl}/api/briefs/${brief.id}/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewerName: 'Acme VP', rejectionReason: 'Need mobile payment clarity first' }),
+    });
+    assert.equal(rejRes.status, 201);
+    assert.equal((await rejRes.json()).sowStatus, 'rejected');
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('Portability check: startup scripts and config contain zero hardcoded developer machine paths', () => {
+  const filesToCheck = [
+    's.bat',
+    'setup.bat',
+    'doctor.bat',
+    'scripts/_common.ps1',
+    'scripts/setup.ps1',
+    'scripts/start.ps1',
+    'scripts/stop.ps1',
+    'scripts/check.ps1',
+    'server/scripts/dev-all.js',
+    'server/scripts/run-python.js',
+    'server/scripts/setup-db.ps1',
+    'vite.config.js',
+    'package.json',
+  ];
+  const forbidden = [/D:\\postgre/i, /C:\\Users\\/i, /Tenant-project/i, /OneDrive/i];
+  for (const rel of filesToCheck) {
+    const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+    for (const pattern of forbidden) {
+      assert.equal(
+        pattern.test(content),
+        false,
+        `Unexpected machine-specific pattern ${pattern} in ${rel}`
+      );
+    }
   }
 });

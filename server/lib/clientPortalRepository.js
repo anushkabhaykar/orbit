@@ -39,7 +39,33 @@ export function createClientPortalRepository(db, versionRepo) {
          ORDER BY created_at DESC`,
         [briefId]
       );
-      return rows.map(mapTokenRow);
+      let answersByToken = new Map();
+      try {
+        const ansRes = await db.query(
+          `SELECT id, token_id, question_id, answer_text, analysis_status, analysis_error, submitted_at
+           FROM client_question_answers
+           WHERE brief_id = $1
+           ORDER BY submitted_at DESC, id DESC`,
+          [briefId]
+        );
+        for (const a of ansRes.rows) {
+          if (!answersByToken.has(a.token_id)) answersByToken.set(a.token_id, []);
+          answersByToken.get(a.token_id).push({
+            id: Number(a.id),
+            questionId: a.question_id,
+            answer: a.answer_text,
+            analysisStatus: a.analysis_status,
+            analysisError: a.analysis_error || null,
+            submittedAt: new Date(a.submitted_at).toISOString(),
+          });
+        }
+      } catch {
+        // Compatible with simplified mock DBs
+      }
+      return rows.map((r) => ({
+        ...mapTokenRow(r),
+        answers: answersByToken.get(r.id) || [],
+      }));
     },
 
     async createOrRegenerateLink({
@@ -134,6 +160,14 @@ export function createClientPortalRepository(db, versionRepo) {
           source: 'client_portal',
           details: { tokenId, tokenHint: res.rows[0].token_hint },
         });
+        await versionRepo.addNotification(client, {
+          userId,
+          briefId,
+          eventType: 'link_revoked',
+          title: 'Client clarification link revoked',
+          message: `Shared clarification link (${res.rows[0].token_hint}...) was revoked.`,
+          metadata: { tokenId, tokenHint: res.rows[0].token_hint },
+        });
         return mapTokenRow(res.rows[0]);
       });
     },
@@ -153,8 +187,18 @@ export function createClientPortalRepository(db, versionRepo) {
       );
       if (rows.length === 0) return { error: 'invalid' };
       const row = rows[0];
-      if (row.revoked_at) return { error: 'revoked' };
-      if (new Date(row.expires_at).getTime() <= Date.now()) return { error: 'expired' };
+      if (row.revoked_at) return { error: 'revoked', row };
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        await versionRepo.addNotification(db, {
+          userId: row.owner_user_id,
+          briefId: row.brief_id,
+          eventType: 'link_expired',
+          title: 'Client clarification link expired',
+          message: `Shared clarification link (${row.token_hint}...) expired on ${new Date(row.expires_at).toLocaleDateString()}.`,
+          metadata: { tokenId: row.id, tokenHint: row.token_hint },
+        });
+        return { error: 'expired', row };
+      }
       return { row };
     },
 
@@ -233,6 +277,7 @@ export function createClientPortalRepository(db, versionRepo) {
       rawToken,
       questionId,
       answer,
+      idempotencyKey = '',
       briefRepo,
       pythonClient,
     }) {
@@ -257,17 +302,50 @@ export function createClientPortalRepository(db, versionRepo) {
       if (!targetQ) return { error: 'forbidden_question' };
 
       const cleanedAnswer = String(answer || '').trim();
+      const cleanIdempotency = String(idempotencyKey || '').trim().slice(0, 120);
+
+      if (cleanIdempotency) {
+        try {
+          const idemCheck = await db.query(
+            `SELECT id, analysis_status
+             FROM client_question_answers
+             WHERE token_id = $1 AND idempotency_key = $2
+             LIMIT 1`,
+            [tokenRow.id, cleanIdempotency]
+          );
+          if (idemCheck.rows.length > 0) {
+            return {
+              duplicate: true,
+              question: {
+                id: targetQ.id,
+                priority: targetQ.priority,
+                dimension: targetQ.dimension,
+                text: targetQ.text,
+                answer: targetQ.answer,
+                status: targetQ.status,
+              },
+              analysisStatus: idemCheck.rows[0].analysis_status || 'applied',
+            };
+          }
+        } catch {
+          // Safe fallback on simplified mock DBs
+        }
+      }
 
       // Check for duplicate submission of the exact same answer
       const dupCheck = await db.query(
-        `SELECT id, submitted_at
+        `SELECT id, submitted_at, analysis_status
          FROM client_question_answers
          WHERE token_id = $1 AND question_id = $2 AND lower(trim(answer_text)) = lower($3)
          ORDER BY submitted_at DESC
          LIMIT 1`,
         [tokenRow.id, questionId, cleanedAnswer]
       );
-      if (dupCheck.rows.length > 0 && targetQ.status === 'resolved' && targetQ.answer === cleanedAnswer) {
+      if (
+        dupCheck.rows.length > 0 &&
+        (targetQ.status === 'resolved' || targetQ.status === 'needs_review') &&
+        targetQ.answer === cleanedAnswer
+      ) {
         return {
           duplicate: true,
           question: {
@@ -278,34 +356,42 @@ export function createClientPortalRepository(db, versionRepo) {
             answer: targetQ.answer,
             status: targetQ.status,
           },
-          analysisStatus: 'applied',
+          analysisStatus: dupCheck.rows[0].analysis_status || 'applied',
         };
       }
 
-      // Assess if clarification might be too vague/insufficient while still saving it
-      const lowSignal = cleanedAnswer.length < 4 || /^(ok|yes|no|tbd|later|idk|n\/a|maybe)$/i.test(cleanedAnswer);
+      // Assess if clarification is too vague/insufficient — do NOT falsely mark CONFIRMED/resolved
+      const lowSignal =
+        cleanedAnswer.length < 4 ||
+        /^(ok|okay|yes|yeah|yep|no|nope|tbd|later|idk|n\/a|na|maybe|sure|fine|not sure|will share|ask later|check later|dont know|don't know)$/i.test(
+          cleanedAnswer
+        );
 
       let resolvedResult = null;
-      let analysisStatus = 'applied';
-      let analysisError = '';
+      let analysisStatus = lowSignal ? 'needs_review' : 'applied';
+      let analysisError = lowSignal
+        ? 'Client reply is too brief or ambiguous for automatic scope confirmation and requires manual review.'
+        : '';
 
-      try {
-        resolvedResult = await pythonClient.resolveQuestion({
-          brief: fullBrief,
-          questionId,
-          answer: cleanedAnswer,
-          status: 'resolved',
-        });
-      } catch (pyErr) {
-        analysisStatus = 'pending_ai';
-        analysisError = String(pyErr?.message || 'Analysis engine unavailable');
+      if (!lowSignal) {
+        try {
+          resolvedResult = await pythonClient.resolveQuestion({
+            brief: fullBrief,
+            questionId,
+            answer: cleanedAnswer,
+            status: 'resolved',
+          });
+        } catch (pyErr) {
+          analysisStatus = 'pending_ai';
+          analysisError = String(pyErr?.message || 'Analysis engine unavailable');
+        }
       }
 
       const persisted = await db.withTransaction(async (client) => {
         await client.query(
           `INSERT INTO client_question_answers
-            (token_id, brief_id, question_id, answer_text, answer_source, analysis_status, analysis_error)
-           VALUES ($1, $2, $3, $4, 'client_portal', $5, $6)`,
+            (token_id, brief_id, question_id, answer_text, answer_source, analysis_status, analysis_error, idempotency_key)
+           VALUES ($1, $2, $3, $4, 'client_portal', $5, $6, $7)`,
           [
             tokenRow.id,
             tokenRow.brief_id,
@@ -313,11 +399,29 @@ export function createClientPortalRepository(db, versionRepo) {
             cleanedAnswer,
             analysisStatus,
             analysisError.slice(0, 300),
+            cleanIdempotency || null,
           ]
         );
 
         let updatedBrief = fullBrief;
-        if (resolvedResult?.updatedBrief) {
+        if (lowSignal) {
+          const nowIso = new Date().toISOString();
+          await client.query(
+            `UPDATE brief_questions
+             SET answer = $1, status = 'needs_review', resolved_at = NULL
+             WHERE brief_id = $2 AND id = $3`,
+            [cleanedAnswer, tokenRow.brief_id, questionId]
+          );
+          updatedBrief = {
+            ...fullBrief,
+            updatedAt: nowIso,
+            questions: (fullBrief.questions || []).map((q) =>
+              q.id === questionId
+                ? { ...q, answer: cleanedAnswer, status: 'needs_review', resolvedAt: null }
+                : q
+            ),
+          };
+        } else if (resolvedResult?.updatedBrief) {
           await client.query(
             `UPDATE briefs
              SET clarity_score = $1, updated_at = NOW()
@@ -397,6 +501,8 @@ export function createClientPortalRepository(db, versionRepo) {
           changeReason:
             analysisStatus === 'applied'
               ? `Client clarified "${targetQ.dimension || 'Question'}" via portal`
+              : analysisStatus === 'needs_review'
+              ? `Client reply needs manual review: "${targetQ.dimension || 'Question'}"`
               : `Client reply recorded (analysis pending): "${targetQ.dimension || 'Question'}"`,
           force: true,
         });
@@ -406,7 +512,9 @@ export function createClientPortalRepository(db, versionRepo) {
           versionNumber: ver.versionNumber,
           actorUserId: null,
           actorLabel,
-          action: 'client_portal.answer_submitted',
+          action: lowSignal
+            ? 'client_portal.answer_needs_review'
+            : 'client_portal.answer_submitted',
           source: 'client_portal',
           details: {
             questionId,
@@ -467,15 +575,15 @@ export function createClientPortalRepository(db, versionRepo) {
         versionNumber: persisted.versionNumber,
         question: updatedQ
           ? {
-              id: updatedQ.id,
-              priority: updatedQ.priority,
-              dimension: updatedQ.dimension,
-              text: updatedQ.text,
-              whyItMatters: updatedQ.whyItMatters,
-              answer: updatedQ.answer,
-              status: updatedQ.status,
-              resolvedAt: updatedQ.resolvedAt || null,
-            }
+            id: updatedQ.id,
+            priority: updatedQ.priority,
+            dimension: updatedQ.dimension,
+            text: updatedQ.text,
+            whyItMatters: updatedQ.whyItMatters,
+            answer: updatedQ.answer,
+            status: updatedQ.status,
+            resolvedAt: updatedQ.resolvedAt || null,
+          }
           : null,
       };
     },

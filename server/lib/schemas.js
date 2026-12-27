@@ -103,7 +103,7 @@ export const QuestionSchema = z.object({
   text: z.string().min(1).max(1000),
   whyItMatters: z.string().max(1000).optional().default(''),
   answer: z.string().max(2000).optional().default(''),
-  status: z.enum(['open', 'resolved', 'deferred']).optional().default('open'),
+  status: z.enum(['open', 'resolved', 'deferred', 'needs_review']).optional().default('open'),
   resolvedAt: z.string().max(64).nullable().optional(),
 });
 
@@ -123,7 +123,7 @@ export const BriefPatchSchema = z
 
 export const ResolveQuestionSchema = z.object({
   answer: z.string().max(2000).optional().default(''),
-  status: z.enum(['resolved', 'open', 'deferred']).optional(),
+  status: z.enum(['resolved', 'open', 'deferred', 'needs_review']).optional(),
 });
 
 export const UserIdSchema = z
@@ -225,6 +225,19 @@ export const BriefApprovalSchema = z.object({
   assumptions: z.string().trim().max(3000).optional().default(''),
 });
 
+export const BriefRejectSchema = z.object({
+  reviewerName: z
+    .string()
+    .trim()
+    .min(2, 'Reviewer name must be at least 2 characters.')
+    .max(120),
+  rejectionReason: z
+    .string()
+    .trim()
+    .min(3, 'Provide a clear reason for requesting revision.')
+    .max(2000),
+});
+
 export const IngestFileItemSchema = z.object({
   filename: z.string().trim().min(1, 'Filename is required.').max(260),
   mimeType: z.string().trim().max(120).optional().default(''),
@@ -293,4 +306,5 @@ export const ClientReplyAnswerSchema = z.object({
     .trim()
     .min(2, 'Please provide a clear clarification reply (at least 2 characters).')
     .max(2000),
+  idempotencyKey: z.string().trim().max(120).optional(),
 });

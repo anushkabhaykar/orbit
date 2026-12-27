@@ -40,6 +40,7 @@ export function createClientPortalRouter({
         rawToken: req.params.token,
         questionId: parsed.data.questionId,
         answer: parsed.data.answer,
+        idempotencyKey: parsed.data.idempotencyKey || req.get('x-idempotency-key') || '',
         briefRepo,
         pythonClient,
       });

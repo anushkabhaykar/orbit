@@ -48,7 +48,7 @@ function createAdminTestEnv() {
           name,
           email,
           password_hash: passwordHash,
-          role: 'user',
+          role: q.includes("'admin'") ? 'admin' : 'user',
           is_active: true,
           created_at: new Date(),
           updated_at: new Date(),
@@ -703,6 +703,7 @@ test('Database migration runner executes 001_init.sql and 002_admin_portal.sql i
     '001_init.sql',
     '002_admin_portal.sql',
     '003_production_features.sql',
+    '004_round3_workflows.sql',
   ]);
 
   const second = await runMigrations(mockDb);
@@ -734,4 +735,79 @@ test('PDF exporter generates valid PDF document from brief', async () => {
       }
     }
   }
+});
+
+test('Dev Demo Admin shortcut works only in non-production and never overwrites existing admin passwords', async () => {
+  const { hashPassword } = await import('../server/lib/crypto.js');
+  const env = createAdminTestEnv();
+  // Seed existing custom admin at demo email to verify password is NEVER overwritten
+  const existingCustomAdmin = await env.seedAdmin({
+    name: 'Existing Custom Admin',
+    email: 'admin@gmail.com',
+    password: 'MyCustomAdminPassword!999',
+  });
+  const originalHash = existingCustomAdmin.password_hash;
+
+  // Enable dev demo matching config on dev server
+  env.config.isProduction = false;
+  env.config.demoAdminEnabled = true;
+  env.config.demoAdminEmail = 'admin@gmail.com';
+  env.config.demoAdminPassword = 'Orbit@12345';
+
+  const { app } = createApp(env);
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // /demo exposes only boolean flag, never email or password
+    const statusRes = await fetch(`${baseUrl}/api/admin/auth/demo`);
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.deepEqual(statusJson, { demoEnabled: true });
+
+    // Demo login with mismatched custom password must fail cleanly & preserve existing password_hash!
+    const mismatchRes = await fetch(`${baseUrl}/api/admin/auth/demo-login`, {
+      method: 'POST',
+    });
+    assert.equal(mismatchRes.status, 401);
+    assert.equal(existingCustomAdmin.password_hash, originalHash);
+
+    // Custom admin still authenticates normally with original password
+    const realLoginRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@gmail.com',
+        password: 'MyCustomAdminPassword!999',
+      }),
+    });
+    assert.equal(realLoginRes.status, 200);
+
+    // When seeded via fresh dev demo email, demo-login issues HttpOnly session cookie
+    env.config.demoAdminEmail = 'fresh-demo@gmail.com';
+    const demoOk = await fetch(`${baseUrl}/api/admin/auth/demo-login`, {
+      method: 'POST',
+    });
+    assert.equal(demoOk.status, 200);
+    const demoCookie = getCookie(demoOk);
+    const meRes = await fetch(`${baseUrl}/api/admin/auth/me`, {
+      headers: { Cookie: demoCookie },
+    });
+    assert.equal(meRes.status, 200);
+    assert.equal((await meRes.json()).admin.email, 'fresh-demo@gmail.com');
+
+    // Switching to production immediately blocks demo shortcut (403) and returns demoEnabled: false
+    env.config.isProduction = true;
+    const prodStatus = await (await fetch(`${baseUrl}/api/admin/auth/demo`)).json();
+    assert.equal(prodStatus.demoEnabled, false);
+    const prodBlocked = await fetch(`${baseUrl}/api/admin/auth/demo-login`, {
+      method: 'POST',
+    });
+    assert.equal(prodBlocked.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.ok(typeof hashPassword === 'function');
 });

@@ -16,11 +16,20 @@ export default function PipelineLoader({
   activeStage = 0,
   channel = 'WhatsApp',
   error = null,
+  job = null,
   onRetry,
   onCancel,
 }) {
-  const pct = Math.min(100, Math.round(((activeStage + 1) / PIPELINE_STAGES.length) * 100));
+  const pct =
+    job && typeof job.progressPercent === 'number'
+      ? Math.min(100, Math.max(5, Math.round(job.progressPercent)))
+      : Math.min(100, Math.round(((activeStage + 1) / PIPELINE_STAGES.length) * 100));
   const currentStageMeta = PIPELINE_STAGES[Math.min(activeStage, PIPELINE_STAGES.length - 1)];
+  const activeJobStage = Array.isArray(job?.stages)
+    ? job.stages.find((s) => s.status === 'processing' || s.status === 'retrying') ||
+      job.stages.find((s) => s.key === job.currentStage)
+    : null;
+  const hasCheckpoint = Boolean(job?.checkpoints?.extracted);
 
   return (
     <section
@@ -40,8 +49,18 @@ export default function PipelineLoader({
             <p className={styles.subtitle}>
               {error
                 ? 'Review the message below and retry or return to the request form.'
+                : activeJobStage?.label
+                ? `${activeJobStage.label}${job.currentDocument ? ` — ${job.currentDocument}` : ''}`
                 : `Stage ${currentStageMeta.code}: ${currentStageMeta.title}`}
             </p>
+            {job && (
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+                Status: {(job.status || 'processing').toUpperCase()}
+                {job.pagesProcessed > 0 ? ` · ${job.pagesProcessed} page(s)` : ''}
+                {job.screenshotsProcessed > 0 ? ` · ${job.screenshotsProcessed} screenshot(s)` : ''}
+                {activeJobStage?.detail ? ` · ${activeJobStage.detail}` : ''}
+              </p>
+            )}
           </div>
           <div className={`${styles.spinnerBox} ${error ? styles.errorBox : ''}`}>
             {error ? (
@@ -98,7 +117,7 @@ export default function PipelineLoader({
                 Back to Intake
               </Button>
               <Button variant="primary" icon={RefreshCw} onClick={onRetry}>
-                Retry Analysis
+                {hasCheckpoint ? 'Resume from Checkpoint' : 'Retry Analysis'}
               </Button>
             </div>
           </>
