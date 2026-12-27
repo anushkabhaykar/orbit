@@ -135,9 +135,9 @@ if ($Force -or -not $importCheck.Ok -or ($savedPyHash -ne $reqHash)) {
         exit 1
     }
     Set-Content -Path $pyMarker -Value $reqHash -Encoding ASCII -NoNewline
-    Write-Host '  [OK] Python virtual environment ready & all 12 critical imports verified.' -ForegroundColor Green
+    Write-Host '  [OK] Python virtual environment ready & all 8 critical imports verified.' -ForegroundColor Green
 } else {
-    Write-Host '  [OK] Python virtual environment & all 12 critical imports already verified.' -ForegroundColor Green
+    Write-Host '  [OK] Python virtual environment & all 8 critical imports already verified.' -ForegroundColor Green
 }
 
 # ------------------------------------------------------------------
@@ -226,3 +226,4 @@ Write-Host '    Run .\doctor.bat (or .\scripts\check.ps1) to verify.' -Foregroun
 Write-Host '    Run .\s.bat (or .\scripts\start.ps1) to start ORBIT.' -ForegroundColor Green
 Write-Host '  ======================================================' -ForegroundColor Green
 Write-Host ''
+exit 0

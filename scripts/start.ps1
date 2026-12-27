@@ -119,7 +119,17 @@ try {
     } | ConvertTo-Json | Set-Content -Path $pidsFile -Encoding UTF8
 
     if (-not $NoBrowser) {
-        Start-Process $feUrl | Out-Null
+        $chromeCandidates = @(
+            (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+            (Join-Path $env:LocalAppData 'Google\Chrome\Application\chrome.exe')
+        )
+        $chromeExe = $chromeCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        if ($chromeExe) {
+            Start-Process -FilePath $chromeExe -ArgumentList @($feUrl) | Out-Null
+        } else {
+            Start-Process $feUrl | Out-Null
+        }
     }
 
     Write-Host ''

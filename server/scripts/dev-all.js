@@ -227,14 +227,36 @@ async function waitForOrbitFrontend(url, timeoutMs = 25_000) {
 function openBrowser(url) {
   if (NO_BROWSER || !isWindows || browserOpened) return;
   browserOpened = true;
+  const chromePaths = [
+    path.join(process.env.ProgramFiles || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(process.env['ProgramFiles(x86)'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(process.env.LocalAppData || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  ];
+  const chrome = chromePaths.find((p) => p && fs.existsSync(p));
   try {
-    // Launch the user's default Windows browser cleanly without a visible CMD window
-    const launcher = spawn('cmd', ['/c', 'start', '', url], {
+    if (chrome) {
+      const launcher = spawn(chrome, [url], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      launcher.unref();
+      return;
+    }
+    // Fallback if Chrome is installed under a PATH alias or custom path
+    const chromeAlias = spawn('cmd', ['/c', 'start', '', 'chrome', url], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
     });
-    launcher.unref();
+    chromeAlias.on('error', () => {
+      const fallback = spawn('cmd', ['/c', 'start', '', url], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      fallback.unref();
+    });
+    chromeAlias.unref();
   } catch {
     // Non-fatal if browser could not be launched automatically
   }

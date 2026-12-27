@@ -224,7 +224,7 @@ export function WorkspaceProvider({ children }) {
       setAdminUser(currentAdmin);
       setPendingLocalBriefs(readPendingLocalBriefs());
       setBriefs(items);
-      setActiveBriefId(items[0]?.id || null);
+      setActiveBriefId(null);
       setAdminAuthLoading(false);
       setWorkspaceLoading(false);
     })();

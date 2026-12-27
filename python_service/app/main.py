@@ -8,16 +8,22 @@ from fastapi.responses import JSONResponse
 from .analyzer import resolve_question_analysis, run_rule_based_analysis
 from .config import get_settings
 from .gemini import run_gemini_analysis
-from .ingestion import run_document_ingestion
+from .ingestion import (
+    extract_sources,
+    run_document_ingestion,
+    synthesize_brief_from_extracted,
+)
 from .schemas import (
     AiUsageMeta,
     AnalyzeRequest,
     Brief,
+    ExtractSourcesResponse,
     IngestRequest,
     IngestResponse,
     PipelineStep,
     ResolveQuestionRequest,
     ResolveQuestionResponse,
+    SynthesizeBriefRequest,
 )
 from .security import verify_internal_api_key
 
@@ -142,6 +148,46 @@ async def resolve_question(payload: ResolveQuestionRequest) -> ResolveQuestionRe
         answer=payload.answer,
         requested_status=payload.status,
     )
+
+
+@app.post(
+    "/internal/extract-sources",
+    response_model=ExtractSourcesResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def extract_sources_endpoint(payload: IngestRequest) -> ExtractSourcesResponse:
+    settings = get_settings()
+    try:
+        return await extract_sources(
+            settings=settings,
+            raw_text=payload.rawText,
+            channel=payload.channel,
+            project_hint=payload.projectHint,
+            files=payload.files,
+        )
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+
+
+@app.post(
+    "/internal/synthesize-brief",
+    response_model=Brief,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def synthesize_brief_endpoint(payload: SynthesizeBriefRequest) -> Brief:
+    settings = get_settings()
+    try:
+        return await synthesize_brief_from_extracted(
+            settings=settings,
+            combined_text=payload.combinedText,
+            channel=payload.channel,
+            project_hint=payload.projectHint,
+            files=payload.files,
+            evidence_items=payload.evidenceItems,
+            contradictions=payload.contradictions,
+        )
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
 
 
 @app.post(

@@ -66,7 +66,7 @@ if (Test-Path $venvPy) {
     Write-CheckRow -Level 'PASS' -Label 'Python Virtualenv' -Detail "$venvVer ($venvPy)"
     $imp = Test-PythonImports -PythonExe $venvPy
     if ($imp.Ok) {
-        Write-CheckRow -Level 'PASS' -Label 'Python Dependencies' -Detail 'All 12 modules imported cleanly (incl. docx, fitz, cv2, rapidocr)'
+        Write-CheckRow -Level 'PASS' -Label 'Python Dependencies' -Detail 'All 8 modules imported cleanly (incl. pypdf, python-docx)'
     } else {
         $missStr = ($imp.Missing | ForEach-Object { "$($_.Module) [$($_.Package)]" }) -join ', '
         Write-CheckRow -Level 'FAIL' -Label 'Python Dependencies' -Detail "Missing: $missStr"

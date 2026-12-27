@@ -37,10 +37,6 @@ const CRITICAL_MODULES = [
   ['pytest', 'pytest'],
   ['pypdf', 'pypdf'],
   ['docx', 'python-docx'],
-  ['fitz', 'pymupdf'],
-  ['PIL', 'pillow'],
-  ['cv2', 'opencv-python'],
-  ['rapidocr_onnxruntime', 'rapidocr-onnxruntime'],
 ];
 
 export function resolveVenvPython(rootDir = ROOT_DIR) {
@@ -96,7 +92,7 @@ if (mode === 'verify') {
     );
     process.exit(1);
   }
-  console.log('[ORBIT-PYTHON] All 12 required Python dependencies verified OK.');
+  console.log(`[ORBIT-PYTHON] All ${CRITICAL_MODULES.length} required Python dependencies verified OK.`);
   process.exit(0);
 }
 

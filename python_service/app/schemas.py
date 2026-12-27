@@ -212,3 +212,29 @@ class IngestResponse(StrictModel):
     files: list[IngestedFileResult] = Field(default_factory=list)
     evidenceItems: list[SourceEvidenceItem] = Field(default_factory=list)
     contradictions: list[ContradictionItem] = Field(default_factory=list)
+
+
+class ExtractSourcesResponse(StrictModel):
+    combinedText: str = ""
+    files: list[IngestedFileResult] = Field(default_factory=list)
+    evidenceItems: list[SourceEvidenceItem] = Field(default_factory=list)
+    contradictions: list[ContradictionItem] = Field(default_factory=list)
+    totalPages: int = Field(default=0, ge=0)
+    screenshotsProcessed: int = Field(default=0, ge=0)
+
+
+class SynthesizeBriefRequest(StrictModel):
+    combinedText: str = Field(min_length=5, max_length=150000)
+    channel: str = Field(default="Email", max_length=40)
+    projectHint: str = Field(default="", max_length=160)
+    files: list[IngestedFileResult] = Field(default_factory=list)
+    evidenceItems: list[SourceEvidenceItem] = Field(default_factory=list)
+    contradictions: list[ContradictionItem] = Field(default_factory=list)
+
+    @field_validator("channel")
+    @classmethod
+    def validate_channel(cls, v: str) -> str:
+        cleaned = v.strip() or "Email"
+        if cleaned not in ALLOWED_CHANNELS:
+            return "Notes"
+        return cleaned

@@ -30,23 +30,23 @@ if not exist "node_modules\vite\bin\vite.js" (
     echo   [1/4] Installing Node.js dependencies...
     if exist "package-lock.json" (
         call npm ci
-        if %errorlevel% neq 0 call npm install
+        if errorlevel 1 call npm install
     ) else (
         call npm install
     )
-    if %errorlevel% neq 0 (
+    if errorlevel 1 (
         echo   [ERROR] Node.js dependency installation failed.
         pause
         exit /b 1
     )
 )
 
-REM 3. Ensure Python virtualenv exists AND all required modules (incl. python-docx, pymupdf, cv2) import cleanly
+REM 3. Ensure Python virtualenv exists AND all required modules import cleanly
 call node "%ORBIT_ROOT%server\scripts\run-python.js" verify >nul 2>nul
-if %errorlevel% neq 0 (
+if errorlevel 1 (
     echo   [2/4] Setting up or repairing Python environment ^& packages...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%ORBIT_ROOT%scripts\setup.ps1" -NonInteractive -SkipMigrate
-    if %errorlevel% neq 0 (
+    if errorlevel 1 (
         echo.
         echo   [ERROR] Python environment setup failed. Run .\doctor.bat for details.
         pause
@@ -58,7 +58,7 @@ REM 4. Ensure .env exists safely (never overwrites existing .env)
 if not exist ".env" (
     echo   [3/4] Generating .env with a random 256-bit INTERNAL_API_KEY...
     call npm run env:init
-    if %errorlevel% neq 0 (
+    if errorlevel 1 (
         echo   [ERROR] Could not generate .env file.
         pause
         exit /b 1

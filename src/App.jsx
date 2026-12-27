@@ -41,7 +41,7 @@ function AppRoutes() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<WorkspaceView mode="workspace" />} />
+        <Route path="/" element={<WorkspaceView mode="intake" />} />
         <Route path="/new" element={<WorkspaceView mode="intake" />} />
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="/register" element={<Navigate to="/" replace />} />

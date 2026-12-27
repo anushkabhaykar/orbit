@@ -32,6 +32,7 @@ from .schemas import (
     AiUsageMeta,
     Brief,
     ContradictionItem,
+    ExtractSourcesResponse,
     IngestFileInput,
     IngestedFileResult,
     IngestResponse,
@@ -613,13 +614,13 @@ def _detect_contradictions(items: list[SourceEvidenceItem]) -> list[Contradictio
     return contradictions
 
 
-async def run_document_ingestion(
+async def extract_sources(
     settings: Settings,
     raw_text: str,
     channel: str,
     project_hint: str,
     files: list[IngestFileInput],
-) -> IngestResponse:
+) -> ExtractSourcesResponse:
     processed_files: list[IngestedFileResult] = []
     evidence_items: list[SourceEvidenceItem] = []
     text_segments: list[str] = []
@@ -965,9 +966,33 @@ async def run_document_ingestion(
 
     evidence_with_dups = _detect_duplicates(evidence_items)
     contradictions = _detect_contradictions(evidence_with_dups)
+    total_pages = sum((pf.pageCount or 0) for pf in processed_files if pf.sourceType != "image")
+    screenshots_processed = sum(1 for pf in processed_files if pf.sourceType == "image")
 
+    return ExtractSourcesResponse(
+        combinedText=combined_text,
+        files=processed_files,
+        evidenceItems=evidence_with_dups,
+        contradictions=contradictions,
+        totalPages=total_pages,
+        screenshotsProcessed=screenshots_processed,
+    )
+
+
+async def synthesize_brief_from_extracted(
+    settings: Settings,
+    combined_text: str,
+    channel: str,
+    project_hint: str,
+    files: list[IngestedFileResult],
+    evidence_items: list[SourceEvidenceItem],
+    contradictions: list[ContradictionItem],
+) -> Brief:
     # Analyze combined extracted text (capped at 15,000 chars for analyzer schema compatibility)
-    clipped_text = combined_text[:15000]
+    clipped_text = (combined_text or "").strip()[:15000]
+    if len(clipped_text) < 5:
+        raise ValueError("Combined extracted text must be at least 5 characters.")
+
     brief: Optional[Brief] = None
     if settings.gemini_configured:
         try:
@@ -1019,20 +1044,44 @@ async def run_document_ingestion(
             }
         )
 
-    dup_count = sum(1 for ev in evidence_with_dups if ev.duplicateOfId)
+    dup_count = sum(1 for ev in evidence_items if ev.duplicateOfId)
     enriched_trace = [
         PipelineStep(
             step="00 Multi-Modal Ingestion",
             status="adjusted" if contradictions or dup_count else "ok",
-            detail=f"Processed {len(processed_files)} source(s); found {len(evidence_with_dups)} traced statement(s), {dup_count} duplicate(s), {len(contradictions)} contradiction(s).",
+            detail=f"Processed {len(files)} source(s); found {len(evidence_items)} traced statement(s), {dup_count} duplicate(s), {len(contradictions)} contradiction(s).",
         ),
         *brief.pipelineTrace,
     ]
-    brief = brief.model_copy(update={"pipelineTrace": enriched_trace})
+    return brief.model_copy(update={"pipelineTrace": enriched_trace})
 
+
+async def run_document_ingestion(
+    settings: Settings,
+    raw_text: str,
+    channel: str,
+    project_hint: str,
+    files: list[IngestFileInput],
+) -> IngestResponse:
+    extracted = await extract_sources(
+        settings=settings,
+        raw_text=raw_text,
+        channel=channel,
+        project_hint=project_hint,
+        files=files,
+    )
+    brief = await synthesize_brief_from_extracted(
+        settings=settings,
+        combined_text=extracted.combinedText,
+        channel=channel,
+        project_hint=project_hint,
+        files=extracted.files,
+        evidence_items=extracted.evidenceItems,
+        contradictions=extracted.contradictions,
+    )
     return IngestResponse(
         brief=brief,
-        files=processed_files,
-        evidenceItems=evidence_with_dups,
-        contradictions=contradictions,
+        files=extracted.files,
+        evidenceItems=extracted.evidenceItems,
+        contradictions=extracted.contradictions,
     )

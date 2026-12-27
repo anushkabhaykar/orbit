@@ -165,11 +165,7 @@ function Get-CriticalPythonModules {
         @{ Module = 'dotenv'; Package = 'python-dotenv' },
         @{ Module = 'pytest'; Package = 'pytest' },
         @{ Module = 'pypdf'; Package = 'pypdf' },
-        @{ Module = 'docx'; Package = 'python-docx' },
-        @{ Module = 'fitz'; Package = 'pymupdf' },
-        @{ Module = 'PIL'; Package = 'pillow' },
-        @{ Module = 'cv2'; Package = 'opencv-python' },
-        @{ Module = 'rapidocr_onnxruntime'; Package = 'rapidocr-onnxruntime' }
+        @{ Module = 'docx'; Package = 'python-docx' }
     )
 }
 
@@ -193,7 +189,13 @@ function Test-PythonImports {
         return @{ Ok = $false; Missing = $modules }
     }
     $lastLine = ($raw | Select-Object -Last 1)
-    $missingMods = @($lastLine | ConvertFrom-Json)
+    $parsedMissing = $lastLine | ConvertFrom-Json
+    $missingMods = @()
+    if ($parsedMissing) {
+        foreach ($item in $parsedMissing) {
+            $missingMods += [string]$item
+        }
+    }
     $missingDetails = @()
     foreach ($m in $missingMods) {
         $entry = $modules | Where-Object { $_.Module -eq $m } | Select-Object -First 1

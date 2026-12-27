@@ -61,6 +61,10 @@ export function loadConfig() {
       isProduction
     ),
     trustProxy: parseBoolean(process.env.TRUST_PROXY, false),
+    demoAdminEnabled:
+      !isProduction && parseBoolean(process.env.DEMO_ADMIN_ENABLED, false),
+    demoAdminEmail: (process.env.DEMO_ADMIN_EMAIL?.trim() || '').toLowerCase(),
+    demoAdminPassword: process.env.DEMO_ADMIN_PASSWORD || '',
     rootDir: ROOT_DIR,
   };
 }

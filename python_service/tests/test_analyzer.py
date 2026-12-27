@@ -99,3 +99,37 @@ def test_rejects_image_only_without_gemini_key() -> None:
         headers=AUTH_HEADERS,
     )
     assert res.status_code == 400
+
+
+def test_extract_sources_and_synthesize_brief_pipeline() -> None:
+    payload = {
+        "rawText": "Subject: Deforestation monitoring web app\nWe need a modern web app with 5 core screens on AWS ASAP.",
+        "channel": "Email",
+        "projectHint": "ForestWatch",
+        "files": [],
+    }
+    assert client.post("/internal/extract-sources", json=payload).status_code == 401
+
+    ext_res = client.post("/internal/extract-sources", json=payload, headers=AUTH_HEADERS)
+    assert ext_res.status_code == 200
+    extracted = ext_res.json()
+    assert len(extracted["files"]) == 1
+    assert len(extracted["evidenceItems"]) >= 1
+
+    syn_res = client.post(
+        "/internal/synthesize-brief",
+        json={
+            "combinedText": extracted["combinedText"],
+            "channel": "Email",
+            "projectHint": "ForestWatch",
+            "files": extracted["files"],
+            "evidenceItems": extracted["evidenceItems"],
+            "contradictions": extracted["contradictions"],
+        },
+        headers=AUTH_HEADERS,
+    )
+    assert syn_res.status_code == 200
+    brief = syn_res.json()
+    assert brief["title"] == "ForestWatch"
+    assert len(brief["dimensions"]) == 10
+    assert any(s["step"].startswith("00 Multi-Modal") for s in brief["pipelineTrace"])
