@@ -6,6 +6,8 @@ import {
   FileDown,
   FileSearch,
   FileText,
+  FolderOpen,
+  GitCompare,
   HelpCircle,
   History,
   PlusCircle,
@@ -59,6 +61,8 @@ export default function Sidebar({
       badge: openQuestions ? `${openQuestions}` : 'Done',
       alert: highOpen > 0,
     },
+    { id: 'sources', label: 'Sources & Conflicts', icon: FolderOpen, badge: 'Docs' },
+    { id: 'history', label: 'Versions & SOW', icon: GitCompare, badge: 'Diff' },
   ];
 
   const handleTabClick = (id) => {

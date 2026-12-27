@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { STATUS_META } from '../data/constants.js';
+import { fetchBriefSourcesApi } from '../services/apiClient.js';
 import Badge from './ui/Badge.jsx';
 import Button from './ui/Button.jsx';
 import ConfidenceMeter from './ui/ConfidenceMeter.jsx';
@@ -78,6 +79,25 @@ export default function EvidenceView({ brief }) {
   const [expandedIds, setExpandedIds] = useState(() =>
     dimensions.slice(0, 3).map((d) => d.id)
   );
+  const [sourceEvidence, setSourceEvidence] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!brief?.id) {
+      setSourceEvidence([]);
+      return undefined;
+    }
+    fetchBriefSourcesApi(brief.id)
+      .then((res) => {
+        if (active) setSourceEvidence(res.evidence || []);
+      })
+      .catch(() => {
+        if (active) setSourceEvidence([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [brief?.id]);
 
   const filtered = useMemo(() => {
     if (filter === 'all') return dimensions;
@@ -263,6 +283,52 @@ export default function EvidenceView({ brief }) {
                             status={dim.status}
                           />
                         </div>
+
+                        {(() => {
+                          const linked = sourceEvidence.filter(
+                            (ev) =>
+                              ev.dimensionName.toLowerCase() === dim.name.toLowerCase()
+                          );
+                          if (linked.length === 0) return null;
+                          return (
+                            <div style={{ marginTop: 10 }}>
+                              <p
+                                className="font-mono"
+                                style={{
+                                  fontSize: 10,
+                                  letterSpacing: '0.1em',
+                                  textTransform: 'uppercase',
+                                  color: 'var(--text-subtle)',
+                                  marginBottom: 4,
+                                }}
+                              >
+                                Traced Document / Screenshot Provenance ({linked.length})
+                              </p>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {linked.slice(0, 4).map((ev) => (
+                                  <div
+                                    key={ev.id}
+                                    style={{
+                                      fontSize: 12,
+                                      padding: '5px 8px',
+                                      borderRadius: 'var(--radius-sm)',
+                                      background: 'var(--bg-surface-subtle)',
+                                      border: '1px solid var(--border-default)',
+                                    }}
+                                  >
+                                    <strong>
+                                      {ev.filename}
+                                      {ev.pageNumber ? ` · Page ${ev.pageNumber}` : ''}
+                                      {ev.screenshotId ? ` · ${ev.screenshotId}` : ''}
+                                      {ev.lineReference ? ` · ${ev.lineReference}` : ''}
+                                    </strong>
+                                    : “{ev.sourceQuote}”
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   )}

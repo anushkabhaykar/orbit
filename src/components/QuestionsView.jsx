@@ -16,6 +16,7 @@ import { formatQuestionsForCopy } from '../utils/formatters.js';
 import { validateQuestionText } from '../utils/validators.js';
 import Badge from './ui/Badge.jsx';
 import Button from './ui/Button.jsx';
+import ClientPortalManager from './ClientPortalManager.jsx';
 import EmptyState from './ui/EmptyState.jsx';
 import ProgressBar from './ui/ProgressBar.jsx';
 import styles from './QuestionsView.module.css';
@@ -103,6 +104,8 @@ export default function QuestionsView({
 
   return (
     <div className={styles.wrapper}>
+      <ClientPortalManager brief={brief} />
+
       <div className={styles.topBar}>
         <div className={styles.summaryLeft}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

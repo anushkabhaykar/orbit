@@ -1,77 +1,114 @@
 @echo off
-title ORBIT - Brief Clarity Engine
-cd /d "%~dp0"
-
-if "%~1"=="--open-chrome" goto :open_chrome
+setlocal
+title ORBIT - Full Stack Launcher
+set "ORBIT_ROOT=%~dp0"
+pushd "%ORBIT_ROOT%" >nul 2>nul
+if %errorlevel% neq 0 (
+    echo   [ERROR] Could not switch to ORBIT project directory: %ORBIT_ROOT%
+    pause
+    exit /b 1
+)
 
 echo.
 echo       =============================================
-echo         ORBIT - Turning Vision into Reality
+echo         ORBIT - Brief Clarity Engine (Full Stack)
 echo       =============================================
 echo.
 
+REM 1. Ensure Node.js and npm are available
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-    echo   [ERROR] Node.js is not installed or not in PATH.
-    echo   Download Node.js v20+ from https://nodejs.org/
+    echo   [ERROR] Node.js v20+ is not installed or not in PATH.
+    echo   Download Node.js LTS from https://nodejs.org/ and re-run s.bat.
     echo.
     pause
     exit /b 1
 )
 
-if not exist "node_modules\" (
-    echo   [1/2] Installing dependencies ^(first run^)...
-    call npm install
-    if %errorlevel% neq 0 (
-        echo.
-        echo   [ERROR] npm install failed. Check your connection and try again.
+REM 2. Ensure Node.js dependencies exist (prefer npm ci when package-lock.json is present)
+if not exist "node_modules\vite\bin\vite.js" (
+    echo   [1/4] Installing Node.js dependencies...
+    if exist "package-lock.json" (
+        call npm ci
+        if errorlevel 1 call npm install
+    ) else (
+        call npm install
+    )
+    if errorlevel 1 (
+        echo   [ERROR] Node.js dependency installation failed.
         pause
         exit /b 1
     )
+)
+
+REM 3. Ensure Python virtualenv exists AND all required modules import cleanly
+call node "%ORBIT_ROOT%server\scripts\run-python.js" verify >nul 2>nul
+if errorlevel 1 (
+    echo   [2/4] Setting up or repairing Python environment ^& packages...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%ORBIT_ROOT%scripts\setup.ps1" -NonInteractive -SkipMigrate
+    if errorlevel 1 (
+        echo.
+        echo   [ERROR] Python environment setup failed. Run .\doctor.bat for details.
+        pause
+        exit /b 1
+    )
+)
+
+REM 4. Ensure .env exists safely (never overwrites existing .env)
+if not exist ".env" (
+    echo   [3/4] Generating .env with a random 256-bit INTERNAL_API_KEY...
+    call npm run env:init
+    if errorlevel 1 (
+        echo   [ERROR] Could not generate .env file.
+        pause
+        exit /b 1
+    )
+)
+
+REM 5. Verify DATABASE_URL placeholder has been replaced
+findstr /C:"CHANGE_ME_STRONG_PASSWORD" ".env" >nul 2>nul
+if %errorlevel% equ 0 (
     echo.
+    echo   [ACTION REQUIRED] Set your PostgreSQL credentials before starting:
+    echo.
+    echo   1. Run the guided PostgreSQL setup helper:
+    echo      powershell -NoProfile -ExecutionPolicy Bypass -File .\server\scripts\setup-db.ps1
+    echo.
+    echo   2. Or manually create the orbit_app role and update DATABASE_URL in .env.
+    echo   3. Re-run .\s.bat
+    echo.
+    pause
+    exit /b 1
 )
 
-if exist ".env" (
-    echo   Loaded local .env configuration.
-) else (
-    echo   No .env found - running with built-in Zero-Assumption Rule Engine.
-    echo   ^(Copy .env.example to .env anytime to enable Gemini AI / MongoDB.^)
-)
-
-echo.
-echo       Frontend : http://localhost:5173 ^(opening in Chrome^)
-echo       API      : http://localhost:3001
-echo       Press Ctrl+C in this window to stop both servers.
-echo.
-
-start "" /b cmd /c ""%~f0" --open-chrome"
-
-call npm run dev
+REM 6. Check PostgreSQL reachability portably (without hardcoded install paths)
+powershell -NoProfile -ExecutionPolicy Bypass -Command ". '%ORBIT_ROOT%scripts\_common.ps1'; $m = Read-DotEnvMap -RootDir '%ORBIT_ROOT%'; $ep = Get-DatabaseEndpointFromUrl (Get-OrbitSetting $m 'DATABASE_URL'); if (-not (Test-TcpPort -HostName $ep.Host -Port $ep.Port)) { Write-Host ('  [ERROR] PostgreSQL is not accepting connections on ' + $ep.Host + ':' + $ep.Port) -ForegroundColor Red; Write-Host '  Start your PostgreSQL Windows service (e.g. Services -> postgresql-x64-*) and re-run s.bat.' -ForegroundColor Yellow; exit 1 } else { Write-Host ('  [OK] PostgreSQL is running on ' + $ep.Host + ':' + $ep.Port) -ForegroundColor Green }"
 if %errorlevel% neq 0 (
     echo.
-    echo   [ERROR] Server stopped unexpectedly.
+    pause
+    exit /b 1
+)
+
+REM 7. Run PostgreSQL schema migrations
+echo   [4/4] Checking PostgreSQL migrations...
+call npm run db:migrate
+if %errorlevel% neq 0 (
+    echo.
+    echo   [ERROR] PostgreSQL migration failed.
+    echo   Run .\doctor.bat to diagnose database credentials and connectivity.
+    echo.
+    pause
+    exit /b 1
+)
+
+REM 8. Launch Python FastAPI + Node.js API + Vite Frontend together
+echo.
+node "%ORBIT_ROOT%server\scripts\dev-all.js" %*
+set "ORBIT_EXIT=%errorlevel%"
+popd >nul 2>nul
+if %ORBIT_EXIT% neq 0 (
+    echo.
+    echo   [ERROR] ORBIT stopped unexpectedly.
     pause
 )
-exit /b %errorlevel%
-
-:open_chrome
-ping -n 5 127.0.0.1 >nul
-if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" goto :launch_pf
-if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" goto :launch_pf86
-if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" goto :launch_local
-
-start "" chrome "http://localhost:5173"
-if errorlevel 1 start "" "http://localhost:5173"
-exit /b 0
-
-:launch_pf
-start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0
-
-:launch_pf86
-start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0
-
-:launch_local
-start "" "%LocalAppData%\Google\Chrome\Application\chrome.exe" "http://localhost:5173"
-exit /b 0
+exit /b %ORBIT_EXIT%

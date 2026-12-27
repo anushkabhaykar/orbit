@@ -1,0 +1,23 @@
+# Optional PostgreSQL 16 service for developers using Docker Desktop.
+# Native Windows PostgreSQL installations work identically without Docker.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: orbit-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orbit_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-OrbitLocalDev123}
+      POSTGRES_DB: ${POSTGRES_DB:-orbit}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - orbit_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orbit_app} -d ${POSTGRES_DB:-orbit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  orbit_pgdata:

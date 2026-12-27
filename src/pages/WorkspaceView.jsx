@@ -4,6 +4,8 @@ import {
   CheckSquare,
   FileSearch,
   FileText,
+  FolderOpen,
+  GitCompare,
   HelpCircle,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -15,8 +17,11 @@ import EvidenceView from '../components/EvidenceView.jsx';
 import BriefEditorView from '../components/BriefEditorView.jsx';
 import DeliverablesView from '../components/DeliverablesView.jsx';
 import QuestionsView from '../components/QuestionsView.jsx';
+import SourcesAndConflictsView from '../components/SourcesAndConflictsView.jsx';
+import VersionDiffView from '../components/VersionDiffView.jsx';
 import HistoryDrawer from '../components/HistoryDrawer.jsx';
 import EngineInfoModal from '../components/EngineInfoModal.jsx';
+import LocalMigrationBanner from '../components/LocalMigrationBanner.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import SkeletonLoader from '../components/ui/SkeletonLoader.jsx';
@@ -24,7 +29,14 @@ import ValidationBanner from '../components/ui/ValidationBanner.jsx';
 import { formatClarityBand, formatDateTime } from '../utils/formatters.js';
 import styles from './WorkspaceView.module.css';
 
-const VALID_TABS = ['evidence', 'brief', 'deliverables', 'questions'];
+const VALID_TABS = [
+  'evidence',
+  'brief',
+  'deliverables',
+  'questions',
+  'sources',
+  'history',
+];
 
 export default function WorkspaceView({ mode = 'workspace' }) {
   const navigate = useNavigate();
@@ -33,6 +45,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
   const {
     darkMode,
     toggleDarkMode,
+    workspaceLoading,
     briefs,
     activeBrief,
     activeBriefId,
@@ -41,12 +54,20 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     deleteBrief,
     updateBrief,
     resolveQuestion,
+    pendingLocalBriefs,
+    localMigrationDismissed,
+    isImportingLocal,
+    importLocalBriefs,
+    dismissLocalMigration,
     health,
     isAnalyzing,
     pipelineStage,
     pipelineChannel,
     pipelineError,
+    analysisJob,
     runAnalysis,
+    runDocumentIngestion,
+    replaceBriefInState,
     retryLastAnalysis,
     cancelPipeline,
     historyOpen,
@@ -59,7 +80,11 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     toggleSidebarCollapsed,
     saveState,
     exportActivePdf,
+    exportActiveSowPdf,
     printCurrentView,
+    notifications,
+    unreadNotifications,
+    markNotificationsRead,
   } = useWorkspace();
 
   const [isTabLoading, setIsTabLoading] = useState(false);
@@ -98,7 +123,14 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         setHistoryOpen((prev) => !prev);
       }
       if (!activeBrief || showIntake) return;
-      const map = { '1': 'evidence', '2': 'brief', '3': 'deliverables', '4': 'questions' };
+      const map = {
+        '1': 'evidence',
+        '2': 'brief',
+        '3': 'deliverables',
+        '4': 'questions',
+        '5': 'sources',
+        '6': 'history',
+      };
       const target = map[e.key];
       if (target) {
         e.preventDefault();
@@ -121,6 +153,14 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     }
   };
 
+  const handleSubmitIngestion = async (payload) => {
+    const res = await runDocumentIngestion(payload);
+    if (res.ok && res.brief) {
+      const targetTab = (res.result?.contradictions || []).length > 0 ? 'sources' : 'evidence';
+      navigate(`/workspace/${res.brief.id}/${targetTab}`);
+    }
+  };
+
   const handleRestoreBrief = (id) => {
     selectBrief(id);
     navigate(`/workspace/${id}/${activeTab}`);
@@ -137,9 +177,19 @@ export default function WorkspaceView({ mode = 'workspace' }) {
       { id: 'brief', label: 'Brief Editor', icon: FileText, count: `${(activeBrief?.briefSections || []).length}` },
       { id: 'deliverables', label: 'Deliverables', icon: CheckSquare, count: `${delDone}/${delTotal}` },
       { id: 'questions', label: 'Questions', icon: HelpCircle, count: `${openQCount}` },
+      { id: 'sources', label: 'Sources & Conflicts', icon: FolderOpen, count: 'Docs' },
+      { id: 'history', label: 'Versions & SOW', icon: GitCompare, count: 'Diff' },
     ],
     [activeBrief?.briefSections, delDone, delTotal, openQCount]
   );
+
+  if (workspaceLoading) {
+    return (
+      <div className={styles.shell} style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
+        <SkeletonLoader variant="cards" count={2} />
+      </div>
+    );
+  }
 
   return (
     <div className={styles.shell}>
@@ -155,12 +205,20 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         onToggleDark={toggleDarkMode}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenEngineInfo={() => setEngineInfoOpen(true)}
+        onOpenAdmin={() => navigate('/admin')}
         onNewRequest={handleNewRequest}
         onExportPdf={exportActivePdf}
         onPrint={printCurrentView}
         onToggleMobileMenu={() => setMobileSidebarOpen((prev) => !prev)}
         showSidebarToggle
         showNewButton={!showIntake}
+        notifications={notifications}
+        unreadNotifications={unreadNotifications}
+        onMarkNotificationsRead={markNotificationsRead}
+        onSelectNotificationBrief={(id) => {
+          selectBrief(id);
+          navigate(`/workspace/${id}/questions`);
+        }}
       />
 
       <div className={styles.body}>
@@ -180,11 +238,24 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         />
 
         <main id="orbit-main" className={`${styles.main} print-container`}>
+          {!isAnalyzing &&
+            !localMigrationDismissed &&
+            pendingLocalBriefs.length > 0 && (
+              <div style={{ padding: '16px 24px 0', maxWidth: 1120, margin: '0 auto' }} className="no-print">
+                <LocalMigrationBanner
+                  count={pendingLocalBriefs.length}
+                  importing={isImportingLocal}
+                  onImport={importLocalBriefs}
+                  onDismiss={dismissLocalMigration}
+                />
+              </div>
+            )}
           {isAnalyzing ? (
             <PipelineLoader
               activeStage={pipelineStage}
               channel={pipelineChannel}
               error={pipelineError}
+              job={analysisJob}
               onRetry={retryLastAnalysis}
               onCancel={cancelPipeline}
             />
@@ -192,6 +263,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
             <IntakeView
               geminiConfigured={Boolean(health?.geminiConfigured)}
               onSubmitAnalysis={handleSubmitAnalysis}
+              onSubmitIngestion={handleSubmitIngestion}
             />
           ) : (
             <div className={styles.workspaceInner}>
@@ -209,9 +281,9 @@ export default function WorkspaceView({ mode = 'workspace' }) {
               {!health?.online && !dismissedOfflineBanner && (
                 <div className={`${styles.bannerSlot} no-print`}>
                   <ValidationBanner
-                    tone="info"
-                    title="Demo Rule Engine Active"
-                    message="Backend API is not connected — running ORBIT's deterministic Zero-Assumption engine with full LocalStorage persistence."
+                    tone="error"
+                    title="Backend Service Degraded"
+                    message={`PostgreSQL: ${health?.postgres || 'unavailable'} · Python Engine: ${health?.python || 'unavailable'}. Some actions may fail until both services are running.`}
                     onDismiss={() => setDismissedOfflineBanner(true)}
                   />
                 </div>
@@ -303,6 +375,16 @@ export default function WorkspaceView({ mode = 'workspace' }) {
                   onUpdateBrief={updateBrief}
                   onExportPdf={exportActivePdf}
                   onPrint={printCurrentView}
+                />
+              ) : activeTab === 'sources' ? (
+                <SourcesAndConflictsView
+                  brief={activeBrief}
+                  onBriefUpdated={replaceBriefInState}
+                />
+              ) : activeTab === 'history' ? (
+                <VersionDiffView
+                  brief={activeBrief}
+                  onExportSow={exportActiveSowPdf}
                 />
               ) : (
                 <QuestionsView

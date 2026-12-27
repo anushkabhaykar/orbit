@@ -1,263 +1,199 @@
-# ORBIT — BriefReady
+# ORBIT — Brief Clarity Engine
 
-> **Zero-Assumption AI Requirement Clarification Engine** that converts unstructured client messages (WhatsApp, Email, Slack, Teams, Notes) into structured, evidence-linked, editable project briefs.
-
----
-
-## 1. Project Overview
-
-**ORBIT (BriefReady)** helps freelancers, agencies, and small product teams eliminate scope ambiguity before quoting or starting a project. Instead of guessing what a client meant by *"make it modern, simple, and affordable ASAP"*, ORBIT separates **confirmed facts**, **unclear wording**, and **missing decisions**—and backs every confirmed claim with a verbatim quotation from the original request.
+> **Zero-Assumption Requirement Clarification Engine** that turns unstructured client messages, multi-page PDFs, DOCX specs, `.eml` email threads, and chat screenshots into structured, evidence-linked project briefs, scope diffs, Statements of Work (SOW), and shareable Client Clarification Portals — powered by **React + Vite**, **Node.js (Express)**, **Python (FastAPI)**, and **PostgreSQL**.
 
 ---
 
-## 2. Problem Statement
+## 1. Quick Start (Fresh Windows 10/11 PC)
 
-Freelancers and small teams routinely receive incomplete project requests over WhatsApp, email, Slack, Teams, and meeting notes. These messages often contain:
+1. Install **Git**, **Node.js 20+**, **Python 3.10+ (3.12 recommended)**, and **PostgreSQL 13+**.
+2. Clone the repository and switch to your branch:
+   ```powershell
+   git clone https://github.com/anushkabhaykar/orbit.git
+   cd orbit
+   git checkout avnish
+   ```
+3. Run first-time setup once (or after pulling updates):
+   ```powershell
+   .\setup.bat
+   ```
+   *(Or: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1`)*
+4. Set up the least-privilege PostgreSQL `orbit_app` role, `orbit` database, `.env` `DATABASE_URL`, and schema migrations in one step:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\server\scripts\setup-db.ps1
+   ```
+   *(Prompts once for your `postgres` superuser password — hidden while typing, never saved — generates a strong random password for `orbit_app`, updates `.env`, and runs `npm run db:migrate`.)*
+5. Start the full stack (**PostgreSQL check + Python FastAPI + Node.js API + Vite**):
+   ```powershell
+   ./s.bat
+   ```
 
-- Subjective buzzwords (*"modern"*, *"user-friendly"*, *"professional"*, *"quickly"*).
-- Unbounded quantities (*"a few pages"*, *"several screens"*, *"etc."*).
-- Missing commercial and delivery constraints (budget range, target launch date, content ownership, hosting, revision limits, acceptance criteria).
-- Implicit assumptions made by AI assistants or developers that lead to scope creep, misaligned expectations, and costly rework.
-
----
-
-## 3. Proposed Solution
-
-ORBIT implements a **Zero-Assumption Clarification Pipeline**:
-
-1. **Preserve Raw Source Text**: Normalizes whitespace and punctuation for analysis while retaining the exact original client message for verbatim quotation verification.
-2. **Evaluate 10 Canonical Dimensions**: Classifies each dimension strictly as `CONFIRMED`, `UNCLEAR`, or `MISSING`.
-3. **Enforce Verbatim Evidence**: Rejects any AI-claimed requirement whose source quotation does not exist verbatim in the original client input, downgrading unsupported claims to `UNCLEAR` or `MISSING`.
-4. **Audit Vague Terminology**: Flags ambiguous phrases with risk levels (`HIGH`, `MEDIUM`, `LOW`) and actionable clarification questions.
-5. **Compute Deterministic Readiness (0–100)**: Scores project readiness transparently using fixed dimension weights and bounded vague-term penalties.
-
----
-
-## 4. Main Product Capabilities
-
-- **Multi-Channel Intake**: Supports requests from `WhatsApp`, `Email`, `Slack`, `Teams`, and `Notes`, plus optional screenshot payloads (when Gemini is configured).
-- **10-Dimension Scope Audit**: Evaluates Channel, Pages/Screens, Required Features, Design Expectations, Content Provider, Budget Range, Deadline & Timeline, Hosting & Domain, Number of Revisions, and Acceptance Criteria.
-- **Zero-Assumption Evidence Guard**: Prevents fabricated or paraphrased AI quotes from being presented as confirmed requirements.
-- **Vague-Term Risk Detector**: Identifies ambiguous phrases and recommends exact follow-up questions.
-- **Insights Analytics Dashboard**: Interactive Chart.js visualizations for readiness breakdown, 10-dimension status, vague-term risk audit, and evidence verification logs.
-- **Dual-Mode Persistence**: Works with MongoDB when `MONGODB_URI` is configured, or falls back seamlessly to server memory and browser `localStorage`.
+ORBIT opens **`http://localhost:5173`** in **Google Chrome** (falls back to your default browser if Chrome isn't installed), in **Light Mode**, on a fresh **New Request** screen. Press **Ctrl+C** once in the terminal (or run `.\scripts\stop.ps1`) to stop all services cleanly.
 
 ---
 
-## 5. Technology Stack
+## 2. Installing System Prerequisites
 
-- **Frontend**: React 18, Vite 6, Tailwind CSS 3, Lucide React, Chart.js 4 (`react-chartjs-2`)
-- **Backend**: Node.js (ESM, `>=20.0.0`), Express 4, CORS, dotenv
-- **Validation & Contracts**: Zod (`^3.24.2`)
-- **Database**: MongoDB (`^6.13.0`) with automatic in-memory fallback + `localStorage` client sync
-- **Testing**: Node.js built-in test runner (`node --test`)
-- **Deployment Target**: Vercel (`vercel.json` + `api/index.js`) or standalone Node server
+| Tool | Minimum Version | Download & Install Notes |
+|---|---|---|
+| **Git for Windows** | Latest | https://git-scm.com/download/win |
+| **Node.js (LTS)** | `>= 20.0.0` | https://nodejs.org/ (includes `npm`) |
+| **Python** | `>= 3.10` (`3.12` recommended) | https://www.python.org/downloads/windows/ — **check `"Add python.exe to PATH"`** |
+| **PostgreSQL** | `>= 13` (16/17/19 recommended) | https://www.postgresql.org/download/windows/ — remember your `postgres` password |
+
+> **Optional Docker PostgreSQL:** Instead of native Windows PostgreSQL, you can run:
+> ```powershell
+> docker compose up -d
+> ```
+> Then point `DATABASE_URL` in `.env` at the container instance (`postgresql://orbit_app:OrbitLocalDev123@127.0.0.1:5432/orbit`).
 
 ---
 
-## 6. System Architecture
+## 3. App Modes: Workspace vs Admin Portal
+
+| Mode / Route | Audience | Login Required? | Purpose |
+|---|---|---|---|
+| **New Request** (`/`, `/new`) | Regular users | No | Fresh intake screen: paste a client message, pick channel, attach documents/screenshots, and launch analysis. |
+| **Workspace** (`/workspace/:briefId/:tab`) | Regular users | No | Opens automatically after submitting a request or clicking any saved brief in **History** (left sidebar or top navbar). Includes 6 tabs: **Evidence Map**, **Brief Editor**, **Deliverables**, **Questions**, **Sources & Conflicts**, and **Versions & SOW**, plus PDF/Print export and 10-Dimension Health summary. |
+| **Client Clarification Portal** (`/client-reply/:token`) | External clients | Token link | Shareable portal where clients answer open questions directly and update readiness live. |
+| **Admin Portal** (`/admin`) | Administrators | **Yes** (`role = 'admin'`) | Protected console for **Dashboard**, **Users**, **Briefs**, **AI Usage**, **Activity Logs**, **System Health**, and **Settings**. |
+
+---
+
+## 4. Demo Admin Credentials (Local Development Only)
+
+> **Warning:** Demo admin login is **strictly disabled when `NODE_ENV=production`** (enforced in `server/config.js` and `server/routes/adminAuth.js`). Never use demo credentials on a public or production deployment — create a real admin with `npm run admin:create` instead.
+
+- **Admin Portal URL:** `http://localhost:5173/admin` *(or click **Admin** in the top-right navbar)*
+- **Email:** `admin@orbit.dev`
+- **Password:** `OrbitAdmin#2026`
+- **One-click shortcut:** With `DEMO_ADMIN_ENABLED=true` in `.env`, the **"Sign in as Demo Admin"** button appears on `/admin`.
+
+To enable these credentials on a fresh local clone, add the following to your gitignored `.env` file (never commit `.env`), then restart `./s.bat`:
+
+```env
+NODE_ENV=development
+DEMO_ADMIN_ENABLED=true
+DEMO_ADMIN_EMAIL=admin@orbit.dev
+DEMO_ADMIN_PASSWORD=OrbitAdmin#2026
+```
+
+ORBIT lazily creates the `ORBIT Demo Admin` row in PostgreSQL (`role = 'admin'`, `scrypt` hashed password) on first demo login without overwriting any existing admin password.
+
+---
+
+## 5. Architecture & Ports
 
 ```text
-Client Request (Text / Channel / Screenshot)
-        │
+React + Vite (http://localhost:5173, FRONTEND_PORT — opens in Google Chrome)
+  │  /api proxy -> HOST:PORT (same-origin cookies in dev)
+  ▼
+Node.js Express Gateway (http://127.0.0.1:3001)
+  ├── Helmet, CORS allowlist, CSRF Origin check, Rate Limiters, SSE Streams
+  ├── Async Analysis Job Runner (/api/jobs/analyze)
+  ├── PostgreSQL 19 (DATABASE_URL, least-privilege orbit_app role, migrations 001..004)
+  └── X-Internal-API-Key header (constant-time hmac.compare_digest)
         ▼
-[ POST /api/analyze ]  ── Zod Request Validation (AnalysisRequestSchema)
-        │
-        ├──▶ Gemini AI Engine (when GEMINI_API_KEY is set)
-        │       └── falls back cleanly on error to Rule Engine
-        └──▶ Zero-Assumption Rule Engine (offline / deterministic fallback)
-                │
-                ▼
-[ Evidence Verification Engine (server/lib/evidence.js) ]
-  ├── normalizeTextInput()         -> preserves originalText + normalizedText
-  ├── detectVagueTerms()           -> flags ambiguous phrases + risk levels
-  ├── enforceEvidenceVerification()-> verifies verbatim quotes; downgrades fakes
-  └── computeReadinessScore()      -> deterministic 0–100 score + breakdown
-                │
-                ▼
-[ Persistence (server/lib/db.js) ]
-  ├── MongoDB (`briefs` collection) when MONGODB_URI is set
-  └── In-memory Map fallback + browser localStorage (src/lib/api.js)
-                │
-                ▼
-[ Frontend Workspace & InsightsView (src/components/InsightsView.jsx) ]
+Python FastAPI Analysis Engine (http://127.0.0.1:8001, internal only)
+  ├── /health
+  ├── /internal/extract-sources   (PDF/DOCX/EML/TXT parsing, duplicate & conflict scan)
+  ├── /internal/synthesize-brief  (10-dimension brief, quotes, checklist & questions)
+  ├── /internal/ingest            (combined extract + synthesize flow)
+  ├── /internal/analyze           (direct single-request analysis)
+  └── /internal/resolve-question  (dynamic Q&A resolution & clarity score update)
+```
+
+- **8 Python packages** (`python_service/requirements.txt`): `fastapi`, `uvicorn[standard]`, `pydantic`, `httpx`, `python-dotenv`, `pytest`, `pypdf`, `python-docx`.
+- **`GEMINI_API_KEY` is optional.** Leave it blank to run the deterministic Zero-Assumption Rule Engine. Add a key in `.env` to enable live Google Gemini extraction and screenshot/scanned-PDF OCR.
+- **Security hygiene:** Never commit `.env`, `python_service/.venv/`, `__pycache__/`, or `node_modules/`. All are excluded in `.gitignore`.
+
+---
+
+## 6. Portable Scripts & `npm` Commands
+
+| Command | What It Does |
+|---|---|
+| `.\setup.bat` | Detects Node & Python, installs `node_modules` (`npm ci`), creates/repairs `python_service\.venv`, verifies all 8 Python imports, initializes `.env` safely (never overwrites existing secrets), and checks PostgreSQL. |
+| `./s.bat` *(or `.\scripts\start.ps1`)* | Verifies Python env, checks PostgreSQL & runs pending migrations, starts Python (`:8001`), Node (`:3001`), and Vite (`:5173`), waits for health checks, and opens **Google Chrome**. Pass `--no-browser` to skip opening Chrome. |
+| `.\scripts\stop.ps1` | Cleanly stops running ORBIT services. |
+| `.\doctor.bat` *(or `npm run doctor`)* | Prints a `PASS / FAIL / WARN` diagnostic report (Node, Python, `.venv`, all 8 imports, redacted `.env` keys, PostgreSQL connectivity, migrations, ports, and live `/health`). |
+| `npm run env:init` | Creates `.env` from `.env.example` with a random 256-bit `INTERNAL_API_KEY` (never overwrites existing `.env`). |
+| `npm run db:migrate` | Runs pending SQL migrations inside `server/migrations/`. |
+| `npm run admin:create` | Creates a custom administrator account interactively. |
+| `npm run dev:all` | Starts Python + Node + Vite together with prefixed logs. |
+| `npm run dev:python` / `dev:server` / `dev` | Runs each service individually in its own terminal. |
+| `npm run verify:python` | Checks all 8 required Python imports inside `python_service/.venv`. |
+
+If PowerShell blocks script execution, run:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 ```
 
 ---
 
-## 7. Ten Requirement Dimensions
+## 7. Database Setup & Inspecting Your Data
 
-Every request is evaluated across 10 canonical dimensions defined in `server/lib/schemas.js` (`CORE_DIMENSIONS`), whose weights sum to `100`:
+### Setup
+- **Guided (recommended):**
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\server\scripts\setup-db.ps1
+  ```
+- **Manual:**
+  ```powershell
+  psql -U postgres -d postgres -h 127.0.0.1 -p 5432 -v orbit_app_password="YOUR_STRONG_PASSWORD" -f server/scripts/setup-db.sql
+  ```
+  Then update `DATABASE_URL` in `.env` and run `npm run db:migrate`.
 
-| # | Key | Label | Weight | Focus |
-|---|-----|-------|--------|-------|
-| 1 | `channel` | Channel | 5 | Originating communication medium |
-| 2 | `pagesScreens` | Pages / Screens | 12 | Specific pages, views, or screens |
-| 3 | `requiredFeatures` | Required Features | 18 | Functional capabilities & integrations |
-| 4 | `designExpectations` | Design Expectations | 10 | Visual style, Figma/brand references |
-| 5 | `contentProvider` | Content Provider | 10 | Copy, photos, and media ownership |
-| 6 | `budgetRange` | Budget Range | 13 | Approved budget or commercial ceiling |
-| 7 | `deadlineTimeline` | Deadline and Timeline | 12 | Target launch date and milestones |
-| 8 | `hostingDomain` | Hosting and Domain | 7 | Deployment platform & domain setup |
-| 9 | `revisions` | Number of Revisions | 6 | Included feedback rounds |
-| 10 | `acceptanceCriteria` | Acceptance Criteria | 7 | QA targets, browser support, sign-off |
+### Viewing data in pgAdmin 4
+1. Open **pgAdmin 4** from the Windows Start menu (e.g., `D:\postgre\pgAdmin 4\runtime\pgAdmin4.exe`).
+2. Expand **Servers → PostgreSQL 19 → Databases → `orbit` → Schemas → `public` → Tables**.
+3. Right-click any table (e.g., `briefs`, `brief_dimensions`, `brief_questions`, `brief_deliverables`, `users`, `sessions`) → **View/Edit Data → All Rows**.
 
----
-
-## 8. Evidence Verification Methodology
-
-Implemented in `server/lib/evidence.js` (`enforceEvidenceVerification`):
-
-1. **Verbatim Substring Check (`verifyVerbatimQuote`)**: Checks whether each claimed quotation exists verbatim in `originalText` (with a secondary whitespace-only normalization check for line-wrapped text). Paraphrases and invented quotes are rejected.
-2. **CONFIRMED Protection**: A `CONFIRMED` dimension without a verified verbatim quote is automatically downgraded (`UNCLEAR` if a claim summary exists, or `MISSING` if no grounded claim exists) and marked `evidenceVerified: false` with `downgradedFrom: 'CONFIRMED'`.
-3. **UNCLEAR Protection**: An `UNCLEAR` dimension with a fabricated quote has the invalid quote stripped while retaining its `UNCLEAR` status.
-4. **Audit Trail**: Every dimension produces an entry in `verificationLog` (`VERIFIED`, `DOWNGRADED`, or `UNCHANGED_MISSING`).
-
----
-
-## 9. Readiness Scoring Methodology
-
-Implemented in `server/lib/evidence.js` (`computeReadinessScore`):
-
-- **`CONFIRMED` dimension**: `100%` of its dimension weight.
-- **`UNCLEAR` dimension**: `35%` of its dimension weight.
-- **`MISSING` dimension**: `0%` of its dimension weight.
-- **Vague-term risk penalty**: `HIGH` = `-2`, `MEDIUM` = `-1`, `LOW` = `-0.5` (capped at `-15` points total).
-- **Bounds**: Clamped to `0–100` and rounded to the nearest integer.
-- **Readiness Tiers**:
-  - `75–100`: **Ready to Quote**
-  - `45–74`: **Needs Clarification**
-  - `0–44`: **High Risk / Incomplete**
-
----
-
-## 10. Analytics Dashboard (`src/components/InsightsView.jsx`)
-
-`InsightsView` renders live analytics directly from the active `analysis` object (with loading, error, and empty states):
-
-- **KPI Summary Cards**: Readiness score and tier, 10-dimension status counts, vague-term risk count, and verified vs. downgraded evidence count.
-- **Readiness Doughnut Chart**: Proportions of `Confirmed`, `Unclear`, and `Missing` dimensions with a central readiness percentage readout.
-- **10-Dimension Scope Audit Bar Chart**: Horizontal bar chart plotting clarity across all 10 dimensions with status-coded tooltips.
-- **Vague-Term Risk Audit**: Lists detected ambiguous phrases, risk badges, explanations, and suggested client clarifications.
-- **Evidence Verification Log**: Displays verbatim verified quotes alongside any downgraded/rejected claims.
-
----
-
-## 11. Installation Instructions
-
-```bash
-npm install
+### Viewing data in `psql`
+```powershell
+psql -U postgres -d orbit -h 127.0.0.1 -p 5432
 ```
-
-Requires **Node.js `>=20.0.0`**.
-
----
-
-## 12. Environment Variables
-
-Copy `.env.example` to `.env` if you want to enable optional live Gemini AI or MongoDB persistence:
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `GEMINI_API_KEY` | No | `""` | Enables live Google Gemini AI & screenshot extraction |
-| `GEMINI_MODEL` | No | `gemini-2.5-flash` | Gemini model identifier |
-| `MONGODB_URI` | No | `""` | MongoDB connection string (falls back to memory store if unset) |
-| `MONGODB_DB_NAME` | No | `orbit` | MongoDB database name |
-| `PORT` | No | `3001` | Local Express API port |
-
----
-
-## 13. Local Development Instructions
-
-Run both the Express API (`localhost:3001`) and Vite dev server (`localhost:5173`):
-
-```bash
-npm run dev
-```
-
-Or run them separately:
-
-```bash
-npm run dev:api
-npm run dev:web
+```sql
+\dt
+SELECT id, name, email, role, is_active, created_at FROM users;
+SELECT id, title, channel, engine_mode, clarity_score, updated_at FROM briefs ORDER BY updated_at DESC;
+SELECT brief_id, name, status, confidence FROM brief_dimensions;
+SELECT brief_id, priority, dimension, status, answer FROM brief_questions;
+\q
 ```
 
 ---
 
-## 14. Testing Instructions
+## 8. Testing & Production Build
 
-Run the automated test suite using Node's built-in test runner (no Gemini API key or MongoDB connection required):
-
-```bash
-npm test
+```powershell
+npm test               # Frontend utility, theme & open-workspace tests
+npm run test:server    # Node.js API, scrypt, CSRF, cookie & isolation tests
+npm run test:admin     # Admin Portal RBAC, demo-admin guard & migration tests
+npm run test:prod      # Ingestion, Client Portal, Versioning & SOW tests
+npm run test:python    # Python pytest suite (analyzer, quote check, pipeline, ingestion)
+npm run build          # Production Vite bundle build
 ```
 
 ---
 
-## 15. Production Build Instructions
+## 9. Troubleshooting
 
-Build the Vite frontend bundle into `dist/`:
-
-```bash
-npm run build
+### `psql` is not recognized in PowerShell
+Add your PostgreSQL `bin` folder (e.g., `D:\postgre\bin` or `C:\Program Files\PostgreSQL\<version>\bin`) to your Windows User `PATH`, then restart your IDE/terminal (or reload `PATH` in the current tab):
+```powershell
+$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
+psql --version
 ```
 
-Start the production server:
-
-```bash
-npm start
+### `28P01` invalid password / `database "orbit" does not exist`
+Re-run the guided setup script once (it creates the database if missing, resets `orbit_app` to a fresh random alphanumeric password, syncs `.env`, and runs migrations):
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\server\scripts\setup-db.ps1
 ```
 
----
+### Missing Python packages (`ModuleNotFoundError`)
+Run `.\setup.bat` and verify with `npm run verify:python` (all 8 modules checked inside `python_service\.venv`).
 
-## 16. API Overview (`server/app.js`)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/api/health` | Returns service status, Gemini availability, model, and storage mode (`mongodb` or `memory`) |
-| `POST` | `/api/analyze` | Validates payload with `AnalysisRequestSchema`, runs Gemini or fallback engine, and saves the brief |
-| `GET` | `/api/briefs` | Lists up to 40 saved briefs sorted by `updatedAt` descending |
-| `GET` | `/api/briefs/:id` | Retrieves a single saved brief by ID |
-| `PATCH` | `/api/briefs/:id` | Validates partial updates with `BriefPatchSchema` and updates the brief |
-| `DELETE` | `/api/briefs/:id` | Deletes a brief by ID |
-
----
-
-## 17. Team Roles & Contributions
-
-- **Anushka (Team Leader)**: Project coordination, product direction, and integration oversight.
-- **M1 — Utkarsh**: Frontend intake UI, navigation, pipeline loader, sample requests, and Tailwind design system.
-- **M2 — Aditya**: Express backend API (`server/app.js`, `server/index.js`), Vercel serverless entry (`api/index.js`), and deployment configuration.
-- **M3 — Gemini AI & Fallback Engine**: `server/lib/geminiAnalyzer.js` and `server/lib/fallbackAnalyzer.js`.
-- **M4 — Yash (Technical Systems Lead & Analytics Engineer)**:
-  - `server/lib/schemas.js`: Complete Zod validation contracts and 10-dimension definitions.
-  - `server/lib/evidence.js`: Text normalization, vague-term detection, verbatim quotation verification, and deterministic readiness scoring.
-  - `src/components/InsightsView.jsx`: React + Chart.js analytics dashboard, vague-term risk audit, and verification log.
-  - `tests/pipeline.test.js`: Automated test suite covering schemas, evidence verification, scoring, edge cases, and CRUD persistence.
-  - `README.md`: Technical documentation.
-- **M5 — Database & Client Sync**: `server/lib/db.js` (MongoDB + in-memory store) and `src/lib/api.js` (frontend API + `localStorage` sync).
-- **M6 — Workspace & Brief Editing**: Interactive workspace interface and brief editing components.
-
----
-
-## 18. Privacy & Responsible AI Considerations
-
-- **No Silent Assumptions**: ORBIT never upgrades an unverified or inferred requirement to `CONFIRMED` without a verbatim quote from the client's message.
-- **Data Minimization**: Without `MONGODB_URI`, briefs are stored only in transient server memory (bounded to 100 items) and browser `localStorage`.
-- **Offline Determinism**: Core validation, vague-term auditing, evidence verification, and readiness scoring operate deterministically without external AI calls.
-
----
-
-## 19. Known Limitations
-
-- Verbatim quotation verification relies on exact substring or whitespace-normalized matching; heavily paraphrased AI quotes are intentionally rejected and downgraded.
-- Screenshot OCR requires `GEMINI_API_KEY` to be configured on the server.
-- In-memory storage is non-persistent across server restarts when `MONGODB_URI` is not set.
-
----
-
-## 20. Future Improvements
-
-- Multi-language vague-term catalogs and localized clarification templates.
-- Exportable PDF/Markdown audit reports directly from `InsightsView`.
-- Side-by-side diff view comparing raw client messages with edited brief versions.
+### Port already in use (`5173`, `3001`, or `8001`)
+Run `.\scripts\stop.ps1` (or change `FRONTEND_PORT`, `PORT`, or `PYTHON_SERVICE_PORT` in `.env` and update `CORS_ORIGINS` accordingly).

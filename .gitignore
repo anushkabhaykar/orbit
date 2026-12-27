@@ -1,8 +1,18 @@
 node_modules/
 dist/
+.orbit/
 .env
 .env.local
 .env.*.local
 .vercel/
 *.log
 .DS_Store
+
+# Python
+python_service/.venv/
+python_service/venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

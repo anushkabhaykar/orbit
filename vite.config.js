@@ -8,10 +8,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
-        changeOrigin: true,
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: false,
       },
     },
   },
@@ -23,7 +24,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
           pdf: ['jspdf'],
-          ui: ['lucide-react', 'react-toastify', 'axios'],
+          ui: ['lucide-react', 'react-toastify'],
         },
       },
     },

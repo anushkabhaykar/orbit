@@ -1,164 +1,136 @@
 import express from 'express';
-import cors from 'cors';
-import path from 'node:path';
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { AnalysisRequestSchema, BriefPatchSchema } from './lib/schemas.js';
-import { runFallbackAnalysis } from './lib/fallbackAnalyzer.js';
-import { runGeminiAnalysis } from './lib/geminiAnalyzer.js';
+import cookieParser from 'cookie-parser';
+import { createAdminRepository } from './lib/adminRepository.js';
+import { createBriefRepository } from './lib/briefRepository.js';
+import { createClientPortalRepository } from './lib/clientPortalRepository.js';
+import { createDatabase } from './lib/db.js';
+import { createDocumentRepository } from './lib/documentRepository.js';
+import { createJobRunner } from './lib/jobRunner.js';
+import { createPythonClient } from './lib/pythonClient.js';
+import { createVersionRepository } from './lib/versionRepository.js';
+import { createWorkspaceOwnerResolver } from './lib/workspaceOwner.js';
 import {
-  getStorageMode,
-  isMongoConfigured,
-  saveBrief,
-  listBriefs,
-  getBriefById,
-  updateBrief,
-  deleteBrief,
-} from './lib/db.js';
+  createCorsMiddleware,
+  createCsrfOriginGuard,
+  createHelmetMiddleware,
+  createRateLimiters,
+  createRequireAdmin,
+  createRequireAdminAuth,
+  createResolveWorkspaceActor,
+  errorHandler,
+  notFoundHandler,
+} from './middleware/security.js';
+import { createAdminRouter } from './routes/admin.js';
+import { createAdminAuthRouter } from './routes/adminAuth.js';
+import { createBriefsRouter } from './routes/briefs.js';
+import { createClientPortalRouter } from './routes/clientPortal.js';
+import { createHealthRouter } from './routes/health.js';
+import { createJobsRouter } from './routes/jobs.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-export function createApp() {
+export function createApp({
+  config,
+  db = createDatabase(config),
+  pythonClient = createPythonClient(config),
+  briefRepo = createBriefRepository(db, config),
+  adminRepo = createAdminRepository(db),
+  versionRepo = createVersionRepository(db),
+  docRepo = createDocumentRepository(db, versionRepo),
+  portalRepo = createClientPortalRepository(db, versionRepo),
+  workspaceOwnerResolver = createWorkspaceOwnerResolver(db, briefRepo, config),
+  jobRunner = createJobRunner({ db, briefRepo, docRepo, versionRepo, pythonClient }),
+} = {}) {
   const app = express();
-  app.use(express.json({ limit: '10mb' }));
-  app.use(cors());
 
-  app.get('/api/health', async (_req, res) => {
-    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
-    const storage = await getStorageMode();
-    res.json({
-      ok: true,
-      service: 'ORBIT API',
-      version: '1.0.0',
-      geminiConfigured,
-      geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
-      mongoConfigured: isMongoConfigured(),
-      storage,
-      mode: geminiConfigured ? 'gemini' : 'rule-based',
-    });
-  });
-
-  app.post('/api/analyze', async (req, res) => {
-    const parsed = AnalysisRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid project request payload.',
-        issues: parsed.error.issues,
-      });
-    }
-
-    const { rawText, channel, projectHint, imageBase64, imageMimeType } = parsed.data;
-    const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
-
-    try {
-      let analysis;
-
-      if (hasGemini) {
-        try {
-          analysis = await runGeminiAnalysis({
-            rawText,
-            channel,
-            projectHint,
-            imageBase64,
-            imageMimeType,
-          });
-        } catch (geminiErr) {
-          console.warn('[ORBIT] Gemini failed, falling back cleanly:', geminiErr.message);
-          if (!rawText || rawText.trim().length < 5) {
-            return res.status(502).json({
-              error: 'Screenshot extraction requires a working Gemini API key. Please check GEMINI_API_KEY or paste the request text directly.',
-              detail: geminiErr.message,
-            });
-          }
-          analysis = runFallbackAnalysis({ rawText, channel, projectHint });
-          analysis.pipelineTrace.unshift({
-            step: '00 Gemini Retry Fallback',
-            status: 'adjusted',
-            detail: `Live Gemini call did not succeed (${geminiErr.message.slice(0, 110)}). Fell back safely to Zero-Assumption Rule Engine.`,
-          });
-        }
-      } else {
-        if (imageBase64 && (!rawText || rawText.trim().length < 5)) {
-          return res.status(400).json({
-            error: 'Image screenshot OCR requires GEMINI_API_KEY to be set on the server. Paste the message text below to analyze instantly with the built-in Rule Engine.',
-          });
-        }
-        analysis = runFallbackAnalysis({ rawText, channel, projectHint });
-      }
-
-      const { storage } = await saveBrief(analysis);
-      return res.status(200).json({ data: analysis, storage });
-    } catch (err) {
-      console.error('[ORBIT /api/analyze]', err);
-      return res.status(500).json({
-        error: 'Failed to analyze the request. Please try again.',
-      });
-    }
-  });
-
-  app.get('/api/briefs', async (_req, res) => {
-    try {
-      const { items, storage } = await listBriefs(40);
-      res.json({ items, storage });
-    } catch (err) {
-      console.error('[ORBIT GET /api/briefs]', err);
-      res.status(500).json({ error: 'Could not load saved briefs.' });
-    }
-  });
-
-  app.get('/api/briefs/:id', async (req, res) => {
-    try {
-      const { item, storage } = await getBriefById(req.params.id);
-      if (!item) {
-        return res.status(404).json({ error: 'Brief not found.' });
-      }
-      res.json({ data: item, storage });
-    } catch (err) {
-      console.error('[ORBIT GET /api/briefs/:id]', err);
-      res.status(500).json({ error: 'Could not retrieve brief.' });
-    }
-  });
-
-  app.patch('/api/briefs/:id', async (req, res) => {
-    const parsed = BriefPatchSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Invalid brief update payload.',
-      });
-    }
-
-    try {
-      const { item, storage } = await updateBrief(req.params.id, parsed.data);
-      if (!item) {
-        return res.status(404).json({ error: 'Brief not found in server store.' });
-      }
-      res.json({ data: item, storage });
-    } catch (err) {
-      console.error('[ORBIT PATCH /api/briefs/:id]', err);
-      res.status(500).json({ error: 'Could not update brief.' });
-    }
-  });
-
-  app.delete('/api/briefs/:id', async (req, res) => {
-    try {
-      const { deleted, storage } = await deleteBrief(req.params.id);
-      res.json({ deleted, storage });
-    } catch (err) {
-      console.error('[ORBIT DELETE /api/briefs/:id]', err);
-      res.status(500).json({ error: 'Could not delete brief.' });
-    }
-  });
-
-  const distDir = path.resolve(__dirname, '../dist');
-  if (fs.existsSync(distDir) && !process.env.VERCEL) {
-    app.use(express.static(distDir));
-    app.get(/^(?!\/api).*/, (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  app.disable('x-powered-by');
+  if (config.trustProxy) {
+    app.set('trust proxy', 1);
   }
 
-  return app;
-}
+  app.use(createHelmetMiddleware());
+  app.use(createCorsMiddleware(config));
+  app.use(createCsrfOriginGuard(config));
+  app.use(cookieParser());
 
-export default createApp();
+  // Larger JSON body limits strictly scoped to /api/analyze, /api/ingest, and /api/jobs/analyze
+  app.use('/api/analyze', express.json({ limit: '8mb' }));
+  app.use('/api/ingest', express.json({ limit: '25mb' }));
+  app.use('/api/jobs/analyze', express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '2mb' }));
+
+  const limiters = createRateLimiters();
+  const requireAdminAuth = createRequireAdminAuth(db, config);
+  const requireAdmin = createRequireAdmin();
+  const resolveWorkspaceActor = createResolveWorkspaceActor(workspaceOwnerResolver);
+
+  app.use('/api', limiters.apiLimiter);
+  app.use('/api/health', createHealthRouter({ db, pythonClient, adminRepo }));
+  const clientPortalRouter = createClientPortalRouter({
+    briefRepo,
+    portalRepo,
+    pythonClient,
+    publicPortalLimiter: limiters.publicPortalLimiter,
+  });
+  app.use('/api/client-reply', clientPortalRouter);
+  app.use('/api/client/reply', clientPortalRouter);
+  app.use(
+    '/api/jobs',
+    createJobsRouter({
+      jobRunner,
+      adminRepo,
+      resolveWorkspaceActor,
+      analyzeLimiter: limiters.analyzeLimiter,
+    })
+  );
+  app.use(
+    '/api/admin/auth',
+    createAdminAuthRouter({
+      db,
+      config,
+      adminRepo,
+      requireAdminAuth,
+      requireAdmin,
+      authLimiter: limiters.authLimiter,
+    })
+  );
+  app.use(
+    '/api/admin',
+    createAdminRouter({
+      db,
+      config,
+      pythonClient,
+      briefRepo,
+      adminRepo,
+      requireAdminAuth,
+      requireAdmin,
+    })
+  );
+  app.use(
+    '/api',
+    createBriefsRouter({
+      db,
+      briefRepo,
+      adminRepo,
+      versionRepo,
+      docRepo,
+      portalRepo,
+      pythonClient,
+      resolveWorkspaceActor,
+      analyzeLimiter: limiters.analyzeLimiter,
+    })
+  );
+
+  app.use('/api', notFoundHandler);
+  app.use(errorHandler);
+
+  return {
+    app,
+    db,
+    pythonClient,
+    briefRepo,
+    adminRepo,
+    versionRepo,
+    docRepo,
+    portalRepo,
+    workspaceOwnerResolver,
+  };
+}

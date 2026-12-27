@@ -173,7 +173,7 @@ export default function InsightsView({
         legend: {
           position: 'bottom',
           labels: {
-            color: '#9CA3AF',
+            color: '#4A4F5C',
             padding: 16,
             usePointStyle: true,
             pointStyle: 'circle',
@@ -235,7 +235,7 @@ export default function InsightsView({
             color: 'rgba(148, 163, 184, 0.12)',
           },
           ticks: {
-            color: '#9CA3AF',
+            color: '#4A4F5C',
             stepSize: 50,
             callback: (val) => {
               if (val === 100) return 'Confirmed';
@@ -254,7 +254,7 @@ export default function InsightsView({
             display: false,
           },
           ticks: {
-            color: '#CBD5E1',
+            color: '#334155',
             font: {
               family: 'Inter, system-ui, sans-serif',
               size: 12,

@@ -1,9 +1,12 @@
 import React from 'react';
-import { CheckCircle2, Database, Server, Sparkles } from 'lucide-react';
+import { CheckCircle2, Database, Lock, Server, Sparkles, XCircle } from 'lucide-react';
 import Modal from './ui/Modal.jsx';
 import Badge from './ui/Badge.jsx';
 
 export default function EngineInfoModal({ open, health, onClose }) {
+  const pgOk = health?.postgres === 'connected';
+  const pyOk = health?.python === 'connected';
+  const apiOk = Boolean(health?.online);
   const isGemini = health?.mode === 'gemini';
 
   return (
@@ -11,7 +14,7 @@ export default function EngineInfoModal({ open, health, onClose }) {
       open={open}
       onClose={onClose}
       title="ORBIT Engine & Persistence Status"
-      subtitle="Live configuration reported by /api/health with automatic local fallback"
+      subtitle="Live connectivity for Python FastAPI, Node.js API, and PostgreSQL"
       size="sm"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -29,16 +32,14 @@ export default function EngineInfoModal({ open, health, onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Sparkles size={18} style={{ color: 'var(--orbit-500)' }} />
             <div>
-              <p style={{ fontSize: 13.5, fontWeight: 600 }}>Analysis Engine</p>
+              <p style={{ fontSize: 13.5, fontWeight: 600 }}>Python Analysis Engine</p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {isGemini
-                  ? health.geminiModel || 'gemini-2.5-flash'
-                  : 'Deterministic Zero-Assumption Rule Engine'}
+                {isGemini ? 'Gemini AI + Quote Verification' : 'Zero-Assumption Rule Engine (FastAPI)'}
               </p>
             </div>
           </div>
-          <Badge tone={isGemini ? 'confirmed' : 'orbit'} mono>
-            {isGemini ? 'LIVE AI' : 'FALLBACK'}
+          <Badge tone={pyOk ? 'confirmed' : 'missing'} mono>
+            {pyOk ? (isGemini ? 'GEMINI' : 'CONNECTED') : 'OFFLINE'}
           </Badge>
         </div>
 
@@ -56,16 +57,14 @@ export default function EngineInfoModal({ open, health, onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Database size={18} style={{ color: 'var(--orbit-500)' }} />
             <div>
-              <p style={{ fontSize: 13.5, fontWeight: 600 }}>Storage Mode</p>
+              <p style={{ fontSize: 13.5, fontWeight: 600 }}>PostgreSQL Database</p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {health?.storage === 'mongodb'
-                  ? 'MongoDB Cloud + LocalStorage cache'
-                  : 'Browser LocalStorage (auto-persisted)'}
+                Parameterized SQL · Normalized 7-table schema
               </p>
             </div>
           </div>
-          <Badge tone={health?.storage === 'mongodb' ? 'confirmed' : 'neutral'} mono>
-            {(health?.storage || 'local').toUpperCase()}
+          <Badge tone={pgOk ? 'confirmed' : 'missing'} mono>
+            {pgOk ? 'CONNECTED' : 'OFFLINE'}
           </Badge>
         </div>
 
@@ -83,20 +82,42 @@ export default function EngineInfoModal({ open, health, onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Server size={18} style={{ color: 'var(--orbit-500)' }} />
             <div>
-              <p style={{ fontSize: 13.5, fontWeight: 600 }}>API Connectivity</p>
+              <p style={{ fontSize: 13.5, fontWeight: 600 }}>Node.js API Gateway</p>
               <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {health?.online
-                  ? 'Connected to /api via Axios'
-                  : 'Offline demo mode (zero interruption)'}
+                Express · Helmet · Rate Limit · CSRF guard
               </p>
             </div>
           </div>
-          <CheckCircle2
-            size={18}
-            style={{
-              color: health?.online ? 'var(--confirmed-accent)' : 'var(--unclear-accent)',
-            }}
-          />
+          {apiOk ? (
+            <CheckCircle2 size={18} style={{ color: 'var(--confirmed-accent)' }} />
+          ) : (
+            <XCircle size={18} style={{ color: 'var(--missing-accent)' }} />
+          )}
+        </div>
+
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-default)',
+            background: 'var(--bg-surface-subtle)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Lock size={18} style={{ color: 'var(--orbit-500)' }} />
+            <div>
+              <p style={{ fontSize: 13.5, fontWeight: 600 }}>Session Security</p>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                scrypt hashing · HttpOnly SameSite=Lax cookie
+              </p>
+            </div>
+          </div>
+          <Badge tone="orbit" mono>
+            ISOLATED
+          </Badge>
         </div>
       </div>
     </Modal>
