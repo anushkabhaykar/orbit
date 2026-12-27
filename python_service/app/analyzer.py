@@ -134,7 +134,7 @@ def compute_clarity_score(dimensions: list[Dimension], questions: list[Question]
 
 
 def enforce_quote_verification(brief: Brief) -> tuple[Brief, int]:
-    """Post-process any brief (rule-based or LLM) so unverified quotes are stripped."""
+    """Post-process any brief (rule-based or LLM) so unverified or unquoted claims are downgraded."""
     adjusted = 0
     verified_dims: list[Dimension] = []
     for dim in brief.dimensions:
@@ -155,6 +155,23 @@ def enforce_quote_verification(brief: Brief) -> tuple[Brief, int]:
                     )
                 )
                 continue
+            verified_dims.append(dim.model_copy(update={"quote": verified}))
+            continue
+
+        # Zero-Assumption rule: a confirmed dimension (except Channel metadata) must carry a verbatim quote
+        if dim.status == "confirmed" and dim.name != "Channel":
+            adjusted += 1
+            verified_dims.append(
+                dim.model_copy(
+                    update={
+                        "status": "unclear",
+                        "confidence": min(dim.confidence, 50),
+                        "reasoning": f"{dim.reasoning} (No verbatim quote provided to confirm requirement.)".strip(),
+                    }
+                )
+            )
+            continue
+
         verified_dims.append(dim)
 
     verified_deliverables = [

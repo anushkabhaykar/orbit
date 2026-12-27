@@ -1,7 +1,13 @@
 import { z } from 'zod';
 
 export const ALLOWED_CHANNELS = ['WhatsApp', 'Email', 'Slack', 'Teams', 'Notes'];
-export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const ALLOWED_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/svg+xml',
+];
 
 export const RegisterSchema = z.object({
   name: z
@@ -52,6 +58,7 @@ export const AnalyzeRequestSchema = z
     projectHint: z.string().trim().max(160).optional().default(''),
     imageBase64: z.string().max(7_500_000).optional(),
     imageMimeType: z.enum(ALLOWED_IMAGE_TYPES).optional(),
+    imageFilename: z.string().trim().max(260).optional(),
   })
   .superRefine((data, ctx) => {
     const trimmed = data.rawText.trim();

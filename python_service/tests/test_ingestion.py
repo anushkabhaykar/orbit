@@ -7,6 +7,7 @@ from email.message import EmailMessage
 
 import docx
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
 
 os.environ["INTERNAL_API_KEY"] = "test-internal-secret-key-123456"
 os.environ["GEMINI_API_KEY"] = ""
@@ -236,3 +237,134 @@ def test_ingest_rejects_oversized_file_cleanly() -> None:
     )
     assert res.status_code == 400
     assert "10 MB" in res.json()["detail"]
+
+
+def _render_text_image(text_lines: list[str], fmt: str = "PNG") -> bytes:
+    img = Image.new("RGB", (920, 260), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    font = None
+    for candidate in ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/segoeui.ttf", "arial.ttf"):
+        if os.path.exists(candidate):
+            try:
+                font = ImageFont.truetype(candidate, 28)
+                break
+            except Exception:
+                pass
+    if font is None:
+        font = ImageFont.load_default(size=24) if hasattr(ImageFont, "load_default") else None
+
+    y = 28
+    for line in text_lines:
+        draw.text((28, y), line, fill=(10, 10, 10), font=font)
+        y += 46
+
+    buf = io.BytesIO()
+    img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_real_png_jpg_webp_and_svg_screenshots_extract_text_locally_without_gemini() -> None:
+    sample_lines = [
+        "Build an online store with Stripe payments and login.",
+        "Budget is $5000 and deadline is 30 days.",
+    ]
+
+    for ext, mime, fmt in [
+        ("shot.png", "image/png", "PNG"),
+        ("shot.jpg", "image/jpeg", "JPEG"),
+        ("shot.webp", "image/webp", "WEBP"),
+    ]:
+        img_bytes = _render_text_image(sample_lines, fmt=fmt)
+        res = client.post(
+            "/internal/analyze",
+            headers=AUTH_HEADERS,
+            json={
+                "rawText": "",
+                "channel": "WhatsApp",
+                "projectHint": f"OCR {fmt}",
+                "imageBase64": f"data:{mime};base64,{base64.b64encode(img_bytes).decode('ascii')}",
+                "imageMimeType": mime,
+            },
+        )
+        assert res.status_code == 200, f"{fmt} failed: {res.text}"
+        body = res.json()
+        assert body["title"] == f"OCR {fmt}"
+        assert len(body["dimensions"]) == 10
+        assert "5000" in body["rawText"] or "Stripe" in body["rawText"]
+
+    # Valid safe SVG rasterized and extracted cleanly
+    svg_bytes = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="700" height="140">'
+        b'<rect width="700" height="140" fill="white"/>'
+        b'<text x="20" y="55" fill="black" font-size="24">Need a modern studio website ASAP.</text>'
+        b'<text x="20" y="95" fill="black" font-size="24">Target budget is $3500 with contact form.</text>'
+        b"</svg>"
+    )
+    svg_res = client.post(
+        "/internal/analyze",
+        headers=AUTH_HEADERS,
+        json={
+            "rawText": "",
+            "channel": "Slack",
+            "imageBase64": f"data:image/svg+xml;base64,{base64.b64encode(svg_bytes).decode('ascii')}",
+            "imageMimeType": "image/svg+xml",
+        },
+    )
+    assert svg_res.status_code == 200
+    svg_brief = svg_res.json()
+    assert any(v["phrase"] == "modern" for v in svg_brief["vagueTerms"])
+    assert "3500" in svg_brief["rawText"]
+
+
+def test_empty_corrupted_spoofed_unsafe_svg_and_blank_images_return_clear_errors() -> None:
+    # Empty image
+    empty_res = client.post(
+        "/internal/analyze",
+        headers=AUTH_HEADERS,
+        json={"rawText": "", "channel": "WhatsApp", "imageBase64": "", "imageMimeType": "image/png"},
+    )
+    assert empty_res.status_code in (400, 422)
+
+    # Spoofed text masquerading as PNG
+    spoof_res = client.post(
+        "/internal/analyze",
+        headers=AUTH_HEADERS,
+        json={
+            "rawText": "",
+            "channel": "WhatsApp",
+            "imageBase64": base64.b64encode(b"this is plain text not a png").decode("ascii"),
+            "imageMimeType": "image/png",
+        },
+    )
+    assert spoof_res.status_code == 400
+    assert "Unsupported or corrupted image" in spoof_res.json()["detail"]
+
+    # Unsafe SVG with <script>
+    unsafe_svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><text>Hello</text></svg>'
+    unsafe_res = client.post(
+        "/internal/analyze",
+        headers=AUTH_HEADERS,
+        json={
+            "rawText": "",
+            "channel": "Slack",
+            "imageBase64": base64.b64encode(unsafe_svg).decode("ascii"),
+            "imageMimeType": "image/svg+xml",
+        },
+    )
+    assert unsafe_res.status_code == 400
+    assert "unsafe" in unsafe_res.json()["detail"].lower()
+
+    # Blank white image with zero readable text -> never fabricates requirements
+    blank_img = _render_text_image([], fmt="PNG")
+    blank_res = client.post(
+        "/internal/analyze",
+        headers=AUTH_HEADERS,
+        json={
+            "rawText": "",
+            "channel": "WhatsApp",
+            "imageBase64": f"data:image/png;base64,{base64.b64encode(blank_img).decode('ascii')}",
+            "imageMimeType": "image/png",
+        },
+    )
+    assert blank_res.status_code == 400
+    assert "No readable text" in blank_res.json()["detail"]

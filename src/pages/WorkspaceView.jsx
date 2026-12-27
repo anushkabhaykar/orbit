@@ -65,6 +65,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     pipelineChannel,
     pipelineError,
     analysisJob,
+    lastPayload,
     runAnalysis,
     runDocumentIngestion,
     replaceBriefInState,
@@ -262,6 +263,8 @@ export default function WorkspaceView({ mode = 'workspace' }) {
           ) : showIntake ? (
             <IntakeView
               geminiConfigured={Boolean(health?.geminiConfigured)}
+              initialDraft={lastPayload}
+              isSubmitting={isAnalyzing}
               onSubmitAnalysis={handleSubmitAnalysis}
               onSubmitIngestion={handleSubmitIngestion}
             />

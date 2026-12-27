@@ -27,6 +27,11 @@ from .analyzer import (
 )
 from .config import Settings
 from .gemini import run_gemini_analysis
+from .ocr_engine import (
+    extract_scanned_pdf_pages_ocr,
+    run_hybrid_image_ocr,
+    sniff_magic_mime,
+)
 from .schemas import (
     ALLOWED_IMAGE_TYPES,
     AiUsageMeta,
@@ -93,7 +98,7 @@ def _decode_base64_file(content_b64: str, declared_mime: str, filename: str) -> 
 
 def _detect_source_type(filename: str, mime: str) -> str:
     ext = os.path.splitext(filename.lower())[1]
-    if mime in ALLOWED_IMAGE_TYPES or ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+    if mime in ALLOWED_IMAGE_TYPES or ext in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}:
         return "image"
     if mime == "application/pdf" or ext == ".pdf":
         return "pdf"
@@ -718,21 +723,31 @@ async def extract_sources(
             ext_status = "extracted"
             ext_err = ""
 
-            # Only call Gemini if the PDF has no selectable text (scanned/image PDF)
-            if not combined_pdf_text:
-                ocr_text, ocr_err = await _ocr_with_gemini(
-                    settings, raw_bytes, "application/pdf", f"multi-page PDF ({f.filename})"
+            # Run hybrid local/Vision OCR on scanned/image-only pages cleanly
+            if scanned_pages:
+                ocr_by_page = await extract_scanned_pdf_pages_ocr(
+                    settings=settings,
+                    raw_bytes=raw_bytes,
+                    page_numbers=scanned_pages,
+                    filename=f.filename,
+                    allow_gemini_fallback=True,
                 )
-                if ocr_text:
-                    combined_pdf_text = ocr_text
-                    ext_status = "extracted"
-                    pages = [{"pageNumber": 1, "text": ocr_text, "scanned": True}]
-                else:
+                for p in pages:
+                    if p["pageNumber"] in ocr_by_page:
+                        ocr_res = ocr_by_page[p["pageNumber"]]
+                        if ocr_res.text:
+                            p["text"] = ocr_res.text
+                            p["ocrConfidence"] = ocr_res.confidence
+                            p["boundingBox"] = ocr_res.bounding_boxes[0] if ocr_res.bounding_boxes else None
+
+                combined_pdf_text = "\n\n".join(p["text"] for p in pages if p["text"]).strip()
+                unresolved_scanned = [p["pageNumber"] for p in pages if not p["text"].strip()]
+                if not combined_pdf_text:
                     ext_status = "ocr_required"
-                    ext_err = ocr_err or "Scanned PDF contains no extractable text."
-            elif scanned_pages:
-                ext_status = "partial"
-                ext_err = f"Page(s) {', '.join(map(str, scanned_pages))} appear image-based and had minimal selectable text."
+                    ext_err = f"{f.filename}: Scanned PDF contains no extractable text."
+                elif unresolved_scanned:
+                    ext_status = "partial"
+                    ext_err = f"Page(s) {', '.join(map(str, unresolved_scanned))} appear image-based and had no extractable text."
 
             if combined_pdf_text:
                 text_segments.append(combined_pdf_text)
@@ -768,8 +783,8 @@ async def extract_sources(
                             pageNumber=p["pageNumber"],
                             screenshotId=None,
                             lineReference=f"Line {line_no}",
-                            boundingBox=None,
-                            confidence=88 if not p["scanned"] else 76,
+                            boundingBox=p.get("boundingBox"),
+                            confidence=p.get("ocrConfidence", 88 if not p["scanned"] else 76),
                         )
                     )
 
@@ -878,10 +893,52 @@ async def extract_sources(
 
         elif source_type == "image":
             screenshot_id = f"shot-{idx}"
-            img_mime = mime if mime in ALLOWED_IMAGE_TYPES else "image/png"
-            ocr_text, ocr_err = await _ocr_with_gemini(
-                settings, raw_bytes, img_mime, f"screenshot ({f.filename})"
-            )
+            sniffed = sniff_magic_mime(raw_bytes)
+            img_mime = sniffed or (mime if mime in ALLOWED_IMAGE_TYPES else "")
+            if sniffed is None:
+                processed_files.append(
+                    IngestedFileResult(
+                        tempId=temp_id,
+                        filename=f.filename,
+                        sourceType="image",
+                        mimeType=mime or "application/octet-stream",
+                        fileSize=len(raw_bytes),
+                        pageCount=1,
+                        extractionStatus="failed",
+                        extractionError=f"{f.filename}: File signature is not a supported image (PNG, JPG, WEBP, GIF, or safe SVG).",
+                        extractedText="",
+                        metadata={"screenshotId": screenshot_id},
+                    )
+                )
+                continue
+
+            try:
+                ocr_res = await run_hybrid_image_ocr(
+                    settings=settings,
+                    raw_bytes=raw_bytes,
+                    mime_type=img_mime,
+                    filename=f.filename,
+                    allow_gemini_fallback=True,
+                    strict_pixels=False,
+                )
+            except ValueError as img_err:
+                processed_files.append(
+                    IngestedFileResult(
+                        tempId=temp_id,
+                        filename=f.filename,
+                        sourceType="image",
+                        mimeType=img_mime,
+                        fileSize=len(raw_bytes),
+                        pageCount=1,
+                        extractionStatus="failed",
+                        extractionError=str(img_err),
+                        extractedText="",
+                        metadata={"screenshotId": screenshot_id},
+                    )
+                )
+                continue
+
+            ocr_text = ocr_res.text.strip()
             if ocr_text:
                 text_segments.append(ocr_text)
             processed_files.append(
@@ -893,12 +950,22 @@ async def extract_sources(
                     fileSize=len(raw_bytes),
                     pageCount=1,
                     extractionStatus="extracted" if ocr_text else "ocr_required",
-                    extractionError=ocr_err or "",
+                    extractionError=ocr_res.error or "",
                     extractedText=ocr_text,
-                    metadata={"screenshotId": screenshot_id},
+                    metadata={
+                        "screenshotId": screenshot_id,
+                        "ocrMethod": ocr_res.method,
+                        "ocrConfidence": ocr_res.confidence,
+                    },
                 )
             )
+            first_bbox = ocr_res.bounding_boxes[0] if ocr_res.bounding_boxes else None
             for line_no, stmt in enumerate(_split_candidate_statements(ocr_text), start=1):
+                line_bbox = (
+                    ocr_res.bounding_boxes[line_no - 1]
+                    if line_no - 1 < len(ocr_res.bounding_boxes)
+                    else first_bbox
+                )
                 evidence_items.append(
                     SourceEvidenceItem(
                         id=f"ev-{uuid.uuid4().hex[:10]}",
@@ -911,8 +978,8 @@ async def extract_sources(
                         pageNumber=None,
                         screenshotId=screenshot_id,
                         lineReference=f"Line {line_no}",
-                        boundingBox=None,
-                        confidence=78,
+                        boundingBox=line_bbox,
+                        confidence=ocr_res.confidence or 78,
                     )
                 )
 

@@ -30,6 +30,7 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
   const contradictions = new Map();
   const files = [];
   const evidence = [];
+  const jobs = new Map();
 
   let seq = 1;
   const db = {
@@ -409,6 +410,79 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
         };
       }
 
+      if (q.includes('FROM analysis_jobs WHERE user_id = $1 AND input_digest = $2')) {
+        const found = [...jobs.values()].find(
+          (j) =>
+            j.user_id === params[0] &&
+            j.input_digest === params[1] &&
+            ['queued', 'processing'].includes(j.status)
+        );
+        return { rows: found ? [found] : [], rowCount: found ? 1 : 0 };
+      }
+
+      if (q.includes('FROM analysis_jobs') && q.includes("COUNT(*)::int AS cnt")) {
+        const cnt = [...jobs.values()].filter(
+          (j) => j.user_id === params[0] && ['queued', 'processing'].includes(j.status)
+        ).length;
+        return { rows: [{ cnt }], rowCount: 1 };
+      }
+
+      if (q.startsWith('INSERT INTO analysis_jobs')) {
+        const row = {
+          id: params[0],
+          user_id: params[1],
+          brief_id: params[2],
+          input_digest: params[3],
+          status: 'queued',
+          current_stage: 'validate_inputs',
+          progress_percent: 5,
+          stages_json: JSON.parse(params[4]),
+          checkpoints_json: {},
+          result_json: null,
+          error_message: '',
+          input_payload: JSON.parse(params[5]),
+          files_total: params[6],
+          files_processed: 0,
+          pages_total: 0,
+          pages_processed: 0,
+          screenshots_processed: 0,
+          current_document: '',
+          current_page: null,
+          started_at: new Date(),
+          updated_at: new Date(),
+          completed_at: null,
+        };
+        jobs.set(row.id, row);
+        return { rows: [row], rowCount: 1 };
+      }
+
+      if (q.startsWith('UPDATE analysis_jobs')) {
+        const row = jobs.get(params[0]);
+        if (!row) return { rows: [], rowCount: 0 };
+        if (params[1] !== null) row.status = params[1];
+        if (params[2] !== null) row.brief_id = params[2];
+        if (params[3] !== null) row.current_stage = params[3];
+        if (params[4] !== null) row.progress_percent = params[4];
+        if (params[5] !== null) row.stages_json = JSON.parse(params[5]);
+        if (params[6] !== null) row.checkpoints_json = JSON.parse(params[6]);
+        if (params[7] !== null) row.result_json = JSON.parse(params[7]);
+        if (params[8] !== null) row.error_message = params[8];
+        if (params[9] !== null) row.files_processed = params[9];
+        if (params[10] !== null) row.pages_total = params[10];
+        if (params[11] !== null) row.pages_processed = params[11];
+        if (params[12] !== null) row.screenshots_processed = params[12];
+        if (params[13] !== null) row.current_document = params[13];
+        row.current_page = params[14];
+        if (params[15] !== null) row.completed_at = params[15];
+        row.updated_at = new Date();
+        return { rows: [row], rowCount: 1 };
+      }
+
+      if (q.includes('SELECT * FROM analysis_jobs WHERE id = $1 AND user_id = $2')) {
+        const row = jobs.get(params[0]);
+        return { rows: row && row.user_id === params[1] ? [row] : [], rowCount: row ? 1 : 0 };
+      }
+
       return { rows: [], rowCount: 0 };
     },
   };
@@ -496,6 +570,36 @@ function createProdTestEnv({ failResolveAi = false } = {}) {
     async ingestDocuments() {
       const [sample] = getInitialMockAnalyses();
       return { brief: sample, files: [], evidenceItems: [], contradictions: [] };
+    },
+    async extractSources({ files: reqFiles = [] }) {
+      return {
+        combinedText: 'Build an online store with Stripe checkout and $4,500 budget in 4 weeks.',
+        files: reqFiles.map((f, idx) => ({
+          tempId: `tmp-${idx}`,
+          filename: f.filename,
+          sourceType: 'image',
+          mimeType: f.mimeType || 'image/png',
+          fileSize: f.size || 24,
+          pageCount: 1,
+          extractionStatus: 'extracted',
+          extractedText: 'Build an online store with Stripe checkout and $4,500 budget in 4 weeks.',
+          metadata: { screenshotId: `shot-${idx + 1}` },
+        })),
+        evidenceItems: [],
+        contradictions: [],
+        totalPages: 0,
+        screenshotsProcessed: reqFiles.length,
+      };
+    },
+    async synthesizeBrief({ combinedText, channel, projectHint }) {
+      const [sample] = getInitialMockAnalyses();
+      return {
+        ...sample,
+        title: projectHint || sample.title,
+        rawText: combinedText,
+        channel,
+        aiMeta: { provider: 'rule-based', model: 'v1', requestStatus: 'success', tokenUsage: null },
+      };
     },
   };
 
@@ -868,4 +972,77 @@ test('Portability check: startup scripts and config contain zero hardcoded devel
       );
     }
   }
+});
+
+test('Error normalizer, single-screenshot /api/jobs/analyze flow, and DB unavailability handling', async () => {
+  const { normalizeErrorMessage } = await import('../server/lib/errorNormalizer.js');
+
+  // Verify FastAPI 422 Pydantic validation arrays and objects never stringify as [object Object]
+  assert.equal(
+    normalizeErrorMessage({ detail: [{ msg: 'Value error, Upload a valid PNG screenshot.', loc: ['body'] }] }),
+    'Upload a valid PNG screenshot.'
+  );
+  assert.equal(
+    normalizeErrorMessage({ code: 'ECONNREFUSED' }),
+    'Database service is currently unavailable. Verify PostgreSQL is running and try again.'
+  );
+  assert.notEqual(normalizeErrorMessage({ unexpected: { deep: 1 } }), '[object Object]');
+
+  const env = createProdTestEnv();
+  const server = await startServer(env.app);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // 1. Single screenshot payload (rawText empty, imageBase64 present) succeeds end-to-end via /api/jobs/analyze!
+    const fakeShotB64 = 'data:image/png;base64,' + Buffer.from('\x89PNG\r\n\x1a\nmock-image-bytes').toString('base64');
+    const jobRes = await fetch(`${baseUrl}/api/jobs/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rawText: '',
+        channel: 'WhatsApp',
+        projectHint: 'Screenshot Shop',
+        imageBase64: fakeShotB64,
+        imageMimeType: 'image/png',
+        imageFilename: 'client-whatsapp.png',
+      }),
+    });
+    assert.equal(jobRes.status, 202);
+    const { job } = await jobRes.json();
+
+    let finalJob = job;
+    for (let i = 0; i < 25; i += 1) {
+      await new Promise((r) => setTimeout(r, 40));
+      const poll = await (await fetch(`${baseUrl}/api/jobs/${job.id}`)).json();
+      finalJob = poll.job;
+      if (finalJob.status === 'completed' || finalJob.status === 'failed') break;
+    }
+
+    assert.equal(finalJob.status, 'completed');
+    assert.ok(finalJob.briefId);
+    assert.equal(finalJob.errorMessage, '');
+    assert.equal(finalJob.filesProcessed, 1);
+  } finally {
+    await closeServer(server);
+  }
+
+  // 2. Verify DB failure returns 503 clean error without pretending save succeeded
+  const { errorHandler } = await import('../server/middleware/security.js');
+  let capturedStatus = 0;
+  let capturedBody = null;
+  errorHandler(
+    Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' }),
+    {},
+    {
+      status(code) {
+        capturedStatus = code;
+        return this;
+      },
+      json(body) {
+        capturedBody = body;
+      },
+    }
+  );
+  assert.equal(capturedStatus, 503);
+  assert.match(capturedBody.error, /Database service is currently unavailable/);
 });

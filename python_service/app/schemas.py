@@ -5,7 +5,13 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ALLOWED_CHANNELS = {"WhatsApp", "Email", "Slack", "Teams", "Notes"}
-ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+ALLOWED_IMAGE_TYPES = {
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "image/svg+xml",
+}
 
 
 class StrictModel(BaseModel):
@@ -92,7 +98,7 @@ class Question(StrictModel):
     text: str
     whyItMatters: str = ""
     answer: str = ""
-    status: Literal["open", "resolved", "deferred"] = "open"
+    status: Literal["open", "resolved", "deferred", "needs_review"] = "open"
     resolvedAt: Optional[str] = None
 
 

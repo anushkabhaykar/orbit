@@ -1,6 +1,40 @@
 import crypto from 'node:crypto';
 import { logActivity, logAiUsage } from './auditLogger.js';
+import { normalizeErrorMessage } from './errorNormalizer.js';
 import { notificationHub } from './notificationHub.js';
+
+function mimeToExt(mime = '') {
+  const m = String(mime).toLowerCase();
+  if (m.includes('jpeg') || m.includes('jpg')) return '.jpg';
+  if (m.includes('webp')) return '.webp';
+  if (m.includes('gif')) return '.gif';
+  if (m.includes('svg')) return '.svg';
+  return '.png';
+}
+
+function normalizeJobFiles(payload = {}) {
+  if (Array.isArray(payload.files) && payload.files.length > 0) {
+    return payload.files;
+  }
+  if (payload.imageBase64) {
+    let mime = payload.imageMimeType || '';
+    if (!mime && typeof payload.imageBase64 === 'string') {
+      const m = payload.imageBase64.match(/^data:([^;]+);base64,/i);
+      if (m?.[1]) mime = m[1].toLowerCase();
+    }
+    const ext = mimeToExt(mime);
+    const filename = payload.imageFilename?.trim() || `uploaded-screenshot${ext}`;
+    return [
+      {
+        filename,
+        mimeType: mime,
+        size: Math.round((String(payload.imageBase64).length * 3) / 4),
+        contentBase64: payload.imageBase64,
+      },
+    ];
+  }
+  return [];
+}
 
 const JOB_STAGES_TEMPLATE = [
   { key: 'validate_inputs', label: 'Upload validation & source signature check' },
@@ -168,12 +202,20 @@ export function createJobRunner({ db, briefRepo, docRepo, pythonClient }) {
             }
           }
 
+          const inputFiles = normalizeJobFiles(payload);
           extracted = await pythonClient.extractSources({
             rawText: combinedRaw,
             channel,
             projectHint,
-            files: payload.files || [],
+            files: inputFiles,
           });
+
+          if (!extracted?.combinedText || extracted.combinedText.trim().length < 5) {
+            const firstErr = (extracted?.files || []).find((f) => f.extractionError)?.extractionError;
+            throw new Error(
+              firstErr || 'No readable text could be extracted from the uploaded image or files.'
+            );
+          }
 
           checkpoints.extracted = {
             ...extracted,
@@ -303,19 +345,32 @@ export function createJobRunner({ db, briefRepo, docRepo, pythonClient }) {
         });
       } catch (err) {
         const failedStageKey = checkpoints.extracted ? 'draft_brief' : 'extract_and_ocr';
+        const cleanMsg = normalizeErrorMessage(err, 'Analysis job failed. Please review your input and retry.');
         stages = updateStageList(
           stages,
           failedStageKey,
           'failed',
-          err?.message || 'Processing failed.'
+          cleanMsg
         );
-        await saveJobState(jobId, {
-          status: 'failed',
-          currentStage: failedStageKey,
-          stages,
-          checkpoints,
-          errorMessage: err?.message || 'Analysis job failed.',
-        });
+        try {
+          await saveJobState(jobId, {
+            status: 'failed',
+            currentStage: failedStageKey,
+            stages,
+            checkpoints,
+            errorMessage: cleanMsg,
+          });
+        } catch {
+          // If DB went down mid-job, emit safe failure snapshot to active SSE listener
+          notificationHub.emitJobProgress(jobId, {
+            id: jobId,
+            status: 'failed',
+            currentStage: failedStageKey,
+            stages,
+            checkpoints,
+            errorMessage: cleanMsg,
+          });
+        }
       } finally {
         activeRunners.delete(jobId);
       }
@@ -352,6 +407,7 @@ export function createJobRunner({ db, briefRepo, docRepo, pythonClient }) {
         throw err;
       }
 
+      const filesCount = normalizeJobFiles(payload).length;
       const jobId = `job-${crypto.randomBytes(8).toString('hex')}`;
       const stages = buildInitialStages();
       const inserted = await db.query(
@@ -367,7 +423,7 @@ export function createJobRunner({ db, briefRepo, docRepo, pythonClient }) {
           digest,
           JSON.stringify(stages),
           JSON.stringify(payload),
-          (payload.files || []).length,
+          filesCount,
         ]
       );
 

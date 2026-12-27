@@ -19,14 +19,26 @@ import styles from './IntakeView.module.css';
 
 export default function IntakeView({
   geminiConfigured = false,
+  initialDraft = null,
+  isSubmitting = false,
   onSubmitAnalysis,
   onSubmitIngestion,
 }) {
-  const [rawText, setRawText] = useState('');
-  const [channel, setChannel] = useState('WhatsApp');
-  const [projectHint, setProjectHint] = useState('');
-  const [imagePreview, setImagePreview] = useState(null);
-  const [attachedFiles, setAttachedFiles] = useState([]);
+  const [rawText, setRawText] = useState(() => initialDraft?.rawText || '');
+  const [channel, setChannel] = useState(() => initialDraft?.channel || 'WhatsApp');
+  const [projectHint, setProjectHint] = useState(() => initialDraft?.projectHint || '');
+  const [imagePreview, setImagePreview] = useState(() =>
+    initialDraft?.imageBase64
+      ? {
+          name: initialDraft.imageFilename || 'uploaded-screenshot',
+          mimeType: initialDraft.imageMimeType || 'image/png',
+          dataUrl: initialDraft.imageBase64,
+        }
+      : null
+  );
+  const [attachedFiles, setAttachedFiles] = useState(() =>
+    Array.isArray(initialDraft?.files) ? initialDraft.files : []
+  );
   const [validationError, setValidationError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -55,17 +67,31 @@ export default function IntakeView({
     if (
       incoming.length === 1 &&
       attachedFiles.length === 0 &&
-      incoming[0].type.startsWith('image/')
+      (incoming[0].type.startsWith('image/') ||
+        /\.(png|jpe?g|webp|gif|svg)$/i.test(incoming[0].name || ''))
     ) {
       const file = incoming[0];
+      const lower = String(file.name || '').toLowerCase();
+      const inferredMime =
+        file.type ||
+        (lower.endsWith('.svg')
+          ? 'image/svg+xml'
+          : lower.endsWith('.webp')
+          ? 'image/webp'
+          : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+          ? 'image/jpeg'
+          : lower.endsWith('.gif')
+          ? 'image/gif'
+          : 'image/png');
       const reader = new FileReader();
       reader.onload = () => {
         setImagePreview({
           name: file.name,
-          mimeType: file.type,
+          mimeType: inferredMime,
           dataUrl: reader.result,
         });
       };
+      reader.onerror = () => setValidationError(`Could not read ${file.name}.`);
       reader.readAsDataURL(file);
       return;
     }
@@ -116,6 +142,7 @@ export default function IntakeView({
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     if (attachedFiles.length > 0 && onSubmitIngestion) {
       const ingestPayload = {
         rawText,
@@ -139,6 +166,7 @@ export default function IntakeView({
       projectHint,
       imageBase64: imagePreview?.dataUrl || undefined,
       imageMimeType: imagePreview?.mimeType || undefined,
+      imageFilename: imagePreview?.name || undefined,
     };
 
     const err = validateRequestInput(payload);
@@ -238,8 +266,8 @@ export default function IntakeView({
                   <p style={{ fontSize: 13, fontWeight: 600 }}>{imagePreview.name}</p>
                   <p className="font-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                     {geminiConfigured
-                      ? 'Ready for Gemini Vision OCR extraction'
-                      : 'Tip: Paste text alongside for instant local rule-engine analysis'}
+                      ? 'Ready for Hybrid OCR + Gemini Vision extraction'
+                      : 'Ready for local OCR + Zero-Assumption analysis'}
                   </p>
                 </div>
               </div>
@@ -311,7 +339,7 @@ export default function IntakeView({
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.docx,.eml,.txt,.md,image/png,image/jpeg,image/webp,image/gif"
+              accept=".pdf,.docx,.eml,.txt,.md,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
@@ -334,6 +362,8 @@ export default function IntakeView({
               variant="primary"
               size="lg"
               icon={ArrowRight}
+              loading={isSubmitting}
+              disabled={isSubmitting}
               onClick={handleSubmit}
             >
               Analyze Request
