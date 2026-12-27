@@ -40,6 +40,8 @@ function createFakeEnv() {
           name,
           email,
           password_hash: passwordHash,
+          role: 'user',
+          is_active: true,
           created_at: new Date(),
         };
         usersByEmail.set(email, row);
@@ -78,6 +80,8 @@ function createFakeEnv() {
               user_id: u.id,
               name: u.name,
               email: u.email,
+              role: u.role || 'user',
+              is_active: u.is_active !== false,
               created_at: u.created_at,
             },
           ],
@@ -246,7 +250,16 @@ test('crypto helpers hash passwords with scrypt and hash session tokens', async 
 
 test('Node API enforces security headers, CSRF origin check, auth, and user isolation', async () => {
   const env = createFakeEnv();
-  const { app } = createApp(env);
+  const { app, db } = createApp({ ...env });
+  await db.query(
+    'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3)',
+    ['ORBIT Admin', 'admin@orbit.test', await hashPassword('AdminPass!123')]
+  );
+  // Mark seeded user as admin in mock DB
+  const seeded = await db.query('SELECT id FROM users WHERE email = $1', ['admin@orbit.test']);
+  const adminRow = seeded.rows[0];
+  if (adminRow) adminRow.role = 'admin';
+
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -262,113 +275,96 @@ test('Node API enforces security headers, CSRF origin check, auth, and user isol
     assert.equal(healthBody.online, true);
     assert.equal(healthBody.storage, 'postgres');
 
-    // 2. Protected routes reject unauthenticated clients
-    assert.equal((await fetch(`${baseUrl}/api/auth/me`)).status, 401);
-    assert.equal((await fetch(`${baseUrl}/api/briefs`)).status, 401);
+    // 2. Normal user login/signup routes are removed; workspace opens directly without auth
+    assert.equal(
+      (await fetch(`${baseUrl}/api/auth/register`, { method: 'POST' })).status,
+      404
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/auth/login`, { method: 'POST' })).status,
+      404
+    );
+    const openBriefsRes = await fetch(`${baseUrl}/api/briefs`);
+    assert.equal(openBriefsRes.status, 200);
 
-    // 3. CSRF origin guard blocks unknown cross-origin mutations
-    const csrfRes = await fetch(`${baseUrl}/api/auth/register`, {
+    // 3. Admin APIs remain strictly locked behind admin authentication
+    assert.equal((await fetch(`${baseUrl}/api/admin/auth/me`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/admin/overview`)).status, 401);
+
+    // 4. CSRF origin guard blocks unknown cross-origin mutations
+    const csrfRes = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Origin: 'https://malicious.example',
       },
       body: JSON.stringify({
-        name: 'Mallory',
-        email: 'mallory@example.com',
-        password: 'Password123!',
+        rawText: 'Need a modern website quickly.',
+        channel: 'WhatsApp',
       }),
     });
     assert.equal(csrfRes.status, 403);
 
-    // 4. Register User A & verify HttpOnly cookie without password hash exposure
-    const regARes = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Alice Dev',
-        email: 'alice@example.com',
-        password: 'StrongPasswordA!1',
-      }),
-    });
-    assert.equal(regARes.status, 201);
-    const cookieA = extractCookie(regARes.headers.get('set-cookie'), 'orbit_session');
-    const regABody = await regARes.json();
-    assert.equal(regABody.user.email, 'alice@example.com');
-    assert.equal('password_hash' in regABody.user, false);
-
-    // 5. Reject wrong login password
-    const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice@example.com', password: 'wrong' }),
-    });
-    assert.equal(badLogin.status, 401);
-
-    // 6. User A analyzes a project brief
+    // 5. Open workspace analyzes & resolves briefs directly without user login
     const analyzeRes = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         rawText: 'Need a modern website quickly with contact form.',
         channel: 'WhatsApp',
-        projectHint: 'Alice Project',
+        projectHint: 'Open Project',
       }),
     });
     assert.equal(analyzeRes.status, 201);
     const { brief } = await analyzeRes.json();
-    assert.equal(brief.title, 'Alice Project');
+    assert.equal(brief.title, 'Open Project');
 
-    // 7. Resolve question via Python service
     const resolveRes = await fetch(
       `${baseUrl}/api/briefs/${brief.id}/questions/q-budget-1/resolve`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ answer: '$5,000', status: 'resolved' }),
       }
     );
     assert.equal(resolveRes.status, 200);
-    const resolvedBody = await resolveRes.json();
-    assert.equal(resolvedBody.scoreDelta, 32);
+    assert.equal((await resolveRes.json()).scoreDelta, 32);
 
-    // 8. Register User B and verify strict per-user isolation
-    const regBRes = await fetch(`${baseUrl}/api/auth/register`, {
+    // 6. Dedicated Admin Login rejects wrong password and protects Admin Portal
+    const badAdminLogin = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Bob Dev',
-        email: 'bob@example.com',
-        password: 'StrongPasswordB!1',
-      }),
+      body: JSON.stringify({ email: 'admin@orbit.test', password: 'wrong' }),
     });
-    assert.equal(regBRes.status, 201);
-    const cookieB = extractCookie(regBRes.headers.get('set-cookie'), 'orbit_session');
+    assert.equal(badAdminLogin.status, 401);
 
-    assert.equal(
-      (await fetch(`${baseUrl}/api/briefs/${brief.id}`, { headers: { Cookie: cookieB } })).status,
-      404
-    );
-    assert.equal(
-      (
-        await fetch(`${baseUrl}/api/briefs/${brief.id}`, {
-          method: 'DELETE',
-          headers: { Cookie: cookieB },
-        })
-      ).status,
-      404
-    );
-
-    // 9. Logout revokes session immediately
-    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+    const adminLoginRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
-      headers: { Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@orbit.test', password: 'AdminPass!123' }),
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const adminCookie = extractCookie(
+      adminLoginRes.headers.get('set-cookie'),
+      'orbit_admin_session'
+    );
+    const adminMe = await fetch(`${baseUrl}/api/admin/auth/me`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(adminMe.status, 200);
+    assert.equal((await adminMe.json()).admin.role, 'admin');
+
+    // 7. Admin logout revokes admin session immediately while workspace stays open
+    const logoutRes = await fetch(`${baseUrl}/api/admin/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
     });
     assert.equal(logoutRes.status, 200);
     assert.equal(
-      (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookieA } })).status,
+      (await fetch(`${baseUrl}/api/admin/auth/me`, { headers: { Cookie: adminCookie } })).status,
       401
     );
+    assert.equal((await fetch(`${baseUrl}/api/briefs`)).status, 200);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

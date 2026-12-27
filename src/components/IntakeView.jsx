@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { CHANNELS, MAX_REQUEST_CHARS, TEN_DIMENSIONS } from '../data/constants.js';
 import { SAMPLE_REQUESTS } from '../data/samples.js';
-import { validateImageFile, validateRequestInput } from '../utils/validators.js';
+import { validateDocumentFile, validateRequestInput } from '../utils/validators.js';
 import Badge from './ui/Badge.jsx';
 import Button from './ui/Button.jsx';
 import ValidationBanner from './ui/ValidationBanner.jsx';
@@ -20,45 +20,92 @@ import styles from './IntakeView.module.css';
 export default function IntakeView({
   geminiConfigured = false,
   onSubmitAnalysis,
+  onSubmitIngestion,
 }) {
   const [rawText, setRawText] = useState('');
   const [channel, setChannel] = useState('WhatsApp');
   const [projectHint, setProjectHint] = useState('');
   const [imagePreview, setImagePreview] = useState(null);
+  const [attachedFiles, setAttachedFiles] = useState([]);
   const [validationError, setValidationError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef(null);
 
-  const processFile = (file) => {
-    const err = validateImageFile(file);
-    if (err) {
-      setValidationError(err);
+  const processFiles = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+
+    if (attachedFiles.length + incoming.length > 10) {
+      setValidationError('You can attach at most 10 files per brief.');
       return;
     }
+
+    for (const file of incoming) {
+      const err = validateDocumentFile(file);
+      if (err) {
+        setValidationError(err);
+        return;
+      }
+    }
+
     setValidationError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImagePreview({
-        name: file.name,
-        mimeType: file.type,
-        dataUrl: reader.result,
-      });
-    };
-    reader.readAsDataURL(file);
+
+    // If a single image was dropped with no prior files, keep visual preview too
+    if (
+      incoming.length === 1 &&
+      attachedFiles.length === 0 &&
+      incoming[0].type.startsWith('image/')
+    ) {
+      const file = incoming[0];
+      const reader = new FileReader();
+      reader.onload = () => {
+        setImagePreview({
+          name: file.name,
+          mimeType: file.type,
+          dataUrl: reader.result,
+        });
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    // Read multi-modal batch (or PDF / DOCX / EML / multiple screenshots)
+    Promise.all(
+      incoming.map(
+        (file) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve({
+                filename: file.name,
+                mimeType: file.type || '',
+                size: file.size,
+                contentBase64: String(reader.result || ''),
+              });
+            reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+            reader.readAsDataURL(file);
+          })
+      )
+    )
+      .then((encoded) => {
+        if (imagePreview) {
+          setImagePreview(null);
+        }
+        setAttachedFiles((prev) => [...prev, ...encoded].slice(0, 10));
+      })
+      .catch((err) => setValidationError(err?.message || 'File read failed.'));
   };
 
   const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) processFile(file);
+    if (e.target.files?.length) processFiles(e.target.files);
     e.target.value = '';
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragging(false);
-    const file = e.dataTransfer?.files?.[0];
-    if (file) processFile(file);
+    if (e.dataTransfer?.files?.length) processFiles(e.dataTransfer.files);
   };
 
   const handleSelectSample = (sample) => {
@@ -69,6 +116,23 @@ export default function IntakeView({
   };
 
   const handleSubmit = async () => {
+    if (attachedFiles.length > 0 && onSubmitIngestion) {
+      const ingestPayload = {
+        rawText,
+        channel,
+        projectHint,
+        files: attachedFiles,
+      };
+      const err = validateRequestInput(ingestPayload);
+      if (err) {
+        setValidationError(err);
+        return;
+      }
+      setValidationError(null);
+      await onSubmitIngestion(ingestPayload);
+      return;
+    }
+
     const payload = {
       rawText,
       channel,
@@ -193,6 +257,46 @@ export default function IntakeView({
             </div>
           )}
 
+          {attachedFiles.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+              {attachedFiles.map((f, idx) => (
+                <div
+                  key={`${f.filename}-${idx}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 10px',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-default)',
+                    background: 'var(--bg-surface-subtle)',
+                    fontSize: 12,
+                  }}
+                >
+                  <span>
+                    {f.filename} ({Math.max(1, Math.round((f.size || 0) / 1024))} KB)
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${f.filename}`}
+                    onClick={() =>
+                      setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {validationError && (
             <div style={{ marginTop: 12 }}>
               <ValidationBanner
@@ -210,7 +314,8 @@ export default function IntakeView({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              accept=".pdf,.docx,.eml,.txt,.md,image/png,image/jpeg,image/webp,image/gif"
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
@@ -220,7 +325,7 @@ export default function IntakeView({
               icon={ImagePlus}
               onClick={() => fileInputRef.current?.click()}
             >
-              Attach Screenshot
+              Attach Files / Screenshots
             </Button>
             <span className={styles.counter}>
               {rawText.length.toLocaleString()} / {MAX_REQUEST_CHARS.toLocaleString()}

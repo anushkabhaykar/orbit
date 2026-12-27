@@ -18,7 +18,7 @@ import ValidationBanner from '../../components/ui/ValidationBanner.jsx';
 import styles from './AdminPages.module.css';
 
 export default function AdminUsersPage() {
-  const { user: currentAdmin } = useWorkspace();
+  const { adminUser: currentAdmin } = useWorkspace();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');

@@ -97,5 +97,14 @@ export function createPythonClient(config) {
         authenticated: true,
       });
     },
+
+    async ingestDocuments(payload) {
+      return request('/internal/ingest', {
+        method: 'POST',
+        body: payload,
+        timeoutMs: 45_000,
+        authenticated: true,
+      });
+    },
   };
 }

@@ -4,6 +4,8 @@ import {
   CheckSquare,
   FileSearch,
   FileText,
+  FolderOpen,
+  GitCompare,
   HelpCircle,
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -15,9 +17,10 @@ import EvidenceView from '../components/EvidenceView.jsx';
 import BriefEditorView from '../components/BriefEditorView.jsx';
 import DeliverablesView from '../components/DeliverablesView.jsx';
 import QuestionsView from '../components/QuestionsView.jsx';
+import SourcesAndConflictsView from '../components/SourcesAndConflictsView.jsx';
+import VersionDiffView from '../components/VersionDiffView.jsx';
 import HistoryDrawer from '../components/HistoryDrawer.jsx';
 import EngineInfoModal from '../components/EngineInfoModal.jsx';
-import AuthGate from '../components/AuthGate.jsx';
 import LocalMigrationBanner from '../components/LocalMigrationBanner.jsx';
 import Badge from '../components/ui/Badge.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
@@ -26,7 +29,14 @@ import ValidationBanner from '../components/ui/ValidationBanner.jsx';
 import { formatClarityBand, formatDateTime } from '../utils/formatters.js';
 import styles from './WorkspaceView.module.css';
 
-const VALID_TABS = ['evidence', 'brief', 'deliverables', 'questions'];
+const VALID_TABS = [
+  'evidence',
+  'brief',
+  'deliverables',
+  'questions',
+  'sources',
+  'history',
+];
 
 export default function WorkspaceView({ mode = 'workspace' }) {
   const navigate = useNavigate();
@@ -35,11 +45,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
   const {
     darkMode,
     toggleDarkMode,
-    user,
-    authLoading,
-    login,
-    register,
-    logout,
+    workspaceLoading,
     briefs,
     activeBrief,
     activeBriefId,
@@ -59,6 +65,8 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     pipelineChannel,
     pipelineError,
     runAnalysis,
+    runDocumentIngestion,
+    replaceBriefInState,
     retryLastAnalysis,
     cancelPipeline,
     historyOpen,
@@ -71,7 +79,11 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     toggleSidebarCollapsed,
     saveState,
     exportActivePdf,
+    exportActiveSowPdf,
     printCurrentView,
+    notifications,
+    unreadNotifications,
+    markNotificationsRead,
   } = useWorkspace();
 
   const [isTabLoading, setIsTabLoading] = useState(false);
@@ -110,7 +122,14 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         setHistoryOpen((prev) => !prev);
       }
       if (!activeBrief || showIntake) return;
-      const map = { '1': 'evidence', '2': 'brief', '3': 'deliverables', '4': 'questions' };
+      const map = {
+        '1': 'evidence',
+        '2': 'brief',
+        '3': 'deliverables',
+        '4': 'questions',
+        '5': 'sources',
+        '6': 'history',
+      };
       const target = map[e.key];
       if (target) {
         e.preventDefault();
@@ -133,6 +152,14 @@ export default function WorkspaceView({ mode = 'workspace' }) {
     }
   };
 
+  const handleSubmitIngestion = async (payload) => {
+    const res = await runDocumentIngestion(payload);
+    if (res.ok && res.brief) {
+      const targetTab = (res.result?.contradictions || []).length > 0 ? 'sources' : 'evidence';
+      navigate(`/workspace/${res.brief.id}/${targetTab}`);
+    }
+  };
+
   const handleRestoreBrief = (id) => {
     selectBrief(id);
     navigate(`/workspace/${id}/${activeTab}`);
@@ -149,27 +176,17 @@ export default function WorkspaceView({ mode = 'workspace' }) {
       { id: 'brief', label: 'Brief Editor', icon: FileText, count: `${(activeBrief?.briefSections || []).length}` },
       { id: 'deliverables', label: 'Deliverables', icon: CheckSquare, count: `${delDone}/${delTotal}` },
       { id: 'questions', label: 'Questions', icon: HelpCircle, count: `${openQCount}` },
+      { id: 'sources', label: 'Sources & Conflicts', icon: FolderOpen, count: 'Docs' },
+      { id: 'history', label: 'Versions & SOW', icon: GitCompare, count: 'Diff' },
     ],
     [activeBrief?.briefSections, delDone, delTotal, openQCount]
   );
 
-  if (authLoading) {
+  if (workspaceLoading) {
     return (
       <div className={styles.shell} style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
         <SkeletonLoader variant="cards" count={2} />
       </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <AuthGate
-        health={health}
-        darkMode={darkMode}
-        onToggleDark={toggleDarkMode}
-        onLogin={login}
-        onRegister={register}
-      />
     );
   }
 
@@ -181,7 +198,6 @@ export default function WorkspaceView({ mode = 'workspace' }) {
 
       <Navbar
         health={health}
-        user={user}
         activeBrief={showIntake ? null : activeBrief}
         savedCount={briefs.length}
         darkMode={darkMode}
@@ -192,10 +208,16 @@ export default function WorkspaceView({ mode = 'workspace' }) {
         onNewRequest={handleNewRequest}
         onExportPdf={exportActivePdf}
         onPrint={printCurrentView}
-        onLogout={logout}
         onToggleMobileMenu={() => setMobileSidebarOpen((prev) => !prev)}
         showSidebarToggle
         showNewButton={!showIntake}
+        notifications={notifications}
+        unreadNotifications={unreadNotifications}
+        onMarkNotificationsRead={markNotificationsRead}
+        onSelectNotificationBrief={(id) => {
+          selectBrief(id);
+          navigate(`/workspace/${id}/questions`);
+        }}
       />
 
       <div className={styles.body}>
@@ -239,6 +261,7 @@ export default function WorkspaceView({ mode = 'workspace' }) {
             <IntakeView
               geminiConfigured={Boolean(health?.geminiConfigured)}
               onSubmitAnalysis={handleSubmitAnalysis}
+              onSubmitIngestion={handleSubmitIngestion}
             />
           ) : (
             <div className={styles.workspaceInner}>
@@ -350,6 +373,16 @@ export default function WorkspaceView({ mode = 'workspace' }) {
                   onUpdateBrief={updateBrief}
                   onExportPdf={exportActivePdf}
                   onPrint={printCurrentView}
+                />
+              ) : activeTab === 'sources' ? (
+                <SourcesAndConflictsView
+                  brief={activeBrief}
+                  onBriefUpdated={replaceBriefInState}
+                />
+              ) : activeTab === 'history' ? (
+                <VersionDiffView
+                  brief={activeBrief}
+                  onExportSow={exportActiveSowPdf}
                 />
               ) : (
                 <QuestionsView

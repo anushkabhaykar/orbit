@@ -141,3 +141,27 @@ test('global theme defaults to light mode and clears stale dark settings on star
     else globalThis.window = originalWindow;
   }
 });
+
+test('workspace opens without user login/signup while preserving protected Admin Portal & Admin button', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  // Obsolete normal-user auth files removed
+  assert.equal(fs.existsSync(path.resolve('src/components/AuthGate.jsx')), false);
+  assert.equal(fs.existsSync(path.resolve('server/routes/auth.js')), false);
+
+  const appSrc = fs.readFileSync(path.resolve('src/App.jsx'), 'utf8');
+  assert.equal(appSrc.includes('AuthGate'), false);
+  assert.equal(appSrc.includes('RequireAuth'), false);
+  assert.match(appSrc, /path="\/"\s+element=\{<WorkspaceView/);
+  assert.match(appSrc, /path="\/workspace"\s+element=\{<WorkspaceView/);
+  assert.match(appSrc, /<RequireAdmin>\s*<AdminLayout \/>\s*<\/RequireAdmin>/);
+
+  const navSrc = fs.readFileSync(path.resolve('src/components/Navbar.jsx'), 'utf8');
+  assert.match(navSrc, /aria-label="Admin Portal"/);
+  assert.equal(navSrc.includes('user?.role === \'admin\''), false);
+
+  const adminLoginSrc = fs.readFileSync(path.resolve('src/pages/admin/AdminLoginPage.jsx'), 'utf8');
+  assert.match(adminLoginSrc, /Back to Workspace/);
+  assert.equal(adminLoginSrc.includes('Create Account'), false);
+});

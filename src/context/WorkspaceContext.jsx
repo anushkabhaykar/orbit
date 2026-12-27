@@ -13,18 +13,20 @@ import { applyTheme, getStartupTheme } from '../utils/theme.js';
 import {
   analyzeProjectRequest,
   deleteBriefApi,
+  fetchAdminMe,
   fetchApiHealth,
   fetchBriefsApi,
-  fetchCurrentUser,
+  fetchNotificationsApi,
   importLocalBriefsApi,
-  loginUser,
-  logoutUser,
+  ingestDocumentsApi,
+  loginAdmin,
+  logoutAdmin,
+  markNotificationsReadApi,
   patchBriefApi,
-  registerUser,
   resolveQuestionApi,
 } from '../services/apiClient.js';
 import { validateRequestInput } from '../utils/validators.js';
-import { exportBriefToPdf, triggerPrintView } from '../utils/pdfExporter.js';
+import { exportBriefToPdf, exportSowPdf, triggerPrintView } from '../utils/pdfExporter.js';
 
 const WorkspaceContext = createContext(null);
 
@@ -53,13 +55,16 @@ function readPendingLocalBriefs() {
 
 export function WorkspaceProvider({ children }) {
   const [darkMode, setDarkMode] = useState(getInitialDarkMode);
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [adminUser, setAdminUser] = useState(null);
+  const [adminAuthLoading, setAdminAuthLoading] = useState(true);
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [briefs, setBriefs] = useState([]);
   const [activeBriefId, setActiveBriefId] = useState(null);
   const [pendingLocalBriefs, setPendingLocalBriefs] = useState([]);
   const [localMigrationDismissed, setLocalMigrationDismissed] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [health, setHealth] = useState({
     ok: false,
     online: false,
@@ -108,33 +113,57 @@ export function WorkspaceProvider({ children }) {
     applyTheme(darkMode ? 'dark' : DEFAULT_THEME);
   }, [darkMode]);
 
-  const clearSessionState = useCallback(() => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    setUser(null);
-    setBriefs([]);
-    setActiveBriefId(null);
-    setHistoryOpen(false);
-    setMobileSidebarOpen(false);
-    setSaveState('idle');
-    setPendingLocalBriefs([]);
+  const clearAdminState = useCallback(() => {
+    setAdminUser(null);
   }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const res = await fetchNotificationsApi(30);
+      setNotifications(res.items || []);
+      setUnreadNotifications(Number(res.unreadCount || 0));
+    } catch {
+      // Ignore transient polling failures
+    }
+  }, []);
+
+  const markNotificationsRead = useCallback(
+    async (id = null) => {
+      try {
+        await markNotificationsReadApi(id);
+        await refreshNotifications();
+      } catch {
+        // Ignore
+      }
+    },
+    [refreshNotifications]
+  );
+
+  // Poll PM notifications cleanly across open workspace sessions
+  useEffect(() => {
+    if (workspaceLoading) return undefined;
+    refreshNotifications();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications();
+      }
+    }, 25_000);
+    return () => clearInterval(interval);
+  }, [workspaceLoading, refreshNotifications]);
 
   const handlePossibleAuthError = useCallback(
     (err) => {
-      if (err?.status === 401) {
-        clearSessionState();
-        toast.info('Your session expired. Please sign in again.');
+      if (err?.status === 401 && String(err?.message || '').toLowerCase().includes('admin')) {
+        clearAdminState();
+        toast.info('Your administrator session expired. Please sign in again.');
         return true;
       }
       return false;
     },
-    [clearSessionState]
+    [clearAdminState]
   );
 
-  const loadUserBriefs = useCallback(async () => {
+  const loadWorkspaceBriefs = useCallback(async () => {
     const items = await fetchBriefsApi(MAX_SAVED_BRIEFS);
     setBriefs(items);
     setActiveBriefId((prev) =>
@@ -143,34 +172,24 @@ export function WorkspaceProvider({ children }) {
     return items;
   }, []);
 
-  // Boot: check backend health + restore authenticated HttpOnly session
+  // Boot: load open workspace immediately (NO user login/signup) and check admin session separately
   useEffect(() => {
     let mounted = true;
 
     (async () => {
-      const [status, currentUser] = await Promise.all([
+      const [status, currentAdmin, items] = await Promise.all([
         fetchApiHealth(),
-        fetchCurrentUser().catch(() => null),
+        fetchAdminMe().catch(() => null),
+        fetchBriefsApi(MAX_SAVED_BRIEFS).catch(() => []),
       ]);
       if (!mounted) return;
       setHealth(status);
-
-      if (currentUser) {
-        setUser(currentUser);
-        setPendingLocalBriefs(readPendingLocalBriefs());
-        try {
-          const items = await fetchBriefsApi(MAX_SAVED_BRIEFS);
-          if (mounted) {
-            setBriefs(items);
-            setActiveBriefId(items[0]?.id || null);
-          }
-        } catch (err) {
-          if (mounted && err?.status === 401) {
-            clearSessionState();
-          }
-        }
-      }
-      if (mounted) setAuthLoading(false);
+      setAdminUser(currentAdmin);
+      setPendingLocalBriefs(readPendingLocalBriefs());
+      setBriefs(items);
+      setActiveBriefId(items[0]?.id || null);
+      setAdminAuthLoading(false);
+      setWorkspaceLoading(false);
     })();
 
     return () => {
@@ -178,40 +197,30 @@ export function WorkspaceProvider({ children }) {
       stageTimersRef.current.forEach(clearTimeout);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [clearSessionState]);
+  }, []);
 
   const activeBrief = useMemo(
     () => briefs.find((b) => b.id === activeBriefId) || null,
     [briefs, activeBriefId]
   );
 
-  const login = useCallback(
-    async ({ email, password }) => {
-      const signedInUser = await loginUser({ email, password });
-      setUser(signedInUser);
-      setPendingLocalBriefs(readPendingLocalBriefs());
-      setLocalMigrationDismissed(false);
-      await loadUserBriefs();
-      fetchApiHealth().then(setHealth);
-      toast.success(`Welcome back, ${signedInUser.name}!`);
-      return signedInUser;
-    },
-    [loadUserBriefs]
-  );
+  const loginAdminSession = useCallback(async ({ email, password }) => {
+    const signedInAdmin = await loginAdmin({ email, password });
+    setAdminUser(signedInAdmin);
+    toast.success(`Signed in as Administrator (${signedInAdmin.email}).`);
+    return signedInAdmin;
+  }, []);
 
-  const register = useCallback(
-    async ({ name, email, password }) => {
-      const createdUser = await registerUser({ name, email, password });
-      setUser(createdUser);
-      setPendingLocalBriefs(readPendingLocalBriefs());
-      setLocalMigrationDismissed(false);
-      await loadUserBriefs();
-      fetchApiHealth().then(setHealth);
-      toast.success(`Account created! Welcome, ${createdUser.name}.`);
-      return createdUser;
-    },
-    [loadUserBriefs]
-  );
+  const logoutAdminSession = useCallback(async () => {
+    try {
+      await logoutAdmin();
+    } catch {
+      // Clear local admin state even if server is temporarily unreachable
+    } finally {
+      clearAdminState();
+      toast.info('Signed out of Admin Portal.');
+    }
+  }, [clearAdminState]);
 
   const importLocalBriefs = useCallback(async () => {
     const localItems = readPendingLocalBriefs();
@@ -222,8 +231,7 @@ export function WorkspaceProvider({ children }) {
     setIsImportingLocal(true);
     try {
       const res = await importLocalBriefsApi(localItems);
-      await loadUserBriefs();
-      // Only remove local briefs key after backend confirmed import
+      await loadWorkspaceBriefs();
       try {
         localStorage.removeItem(STORAGE_KEYS.BRIEFS);
         localStorage.removeItem(STORAGE_KEYS.ACTIVE_ID);
@@ -249,22 +257,11 @@ export function WorkspaceProvider({ children }) {
     } finally {
       setIsImportingLocal(false);
     }
-  }, [loadUserBriefs]);
+  }, [loadWorkspaceBriefs]);
 
   const dismissLocalMigration = useCallback(() => {
     setLocalMigrationDismissed(true);
   }, []);
-
-  const logout = useCallback(async () => {
-    try {
-      await logoutUser();
-    } catch {
-      // Clear local session even if server is temporarily unreachable
-    } finally {
-      clearSessionState();
-      toast.info('Signed out securely.');
-    }
-  }, [clearSessionState]);
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => !prev);
@@ -346,12 +343,102 @@ export function WorkspaceProvider({ children }) {
     [handlePossibleAuthError]
   );
 
+  const runDocumentIngestion = useCallback(
+    async (payload) => {
+      const validationErr = validateRequestInput(payload);
+      if (validationErr) {
+        toast.warning(validationErr);
+        return { ok: false, error: validationErr };
+      }
+
+      clearPipelineTimers();
+      setLastPayload(payload);
+      setPipelineChannel(payload.channel || 'Email');
+      setPipelineError(null);
+      setPipelineStage(0);
+      setIsAnalyzing(true);
+
+      PIPELINE_STAGES.slice(1).forEach((_, i) => {
+        const timer = setTimeout(() => {
+          setPipelineStage(i + 1);
+        }, (i + 1) * 340);
+        stageTimersRef.current.push(timer);
+      });
+
+      try {
+        const [result] = await Promise.all([
+          ingestDocumentsApi(payload),
+          new Promise((resolve) => setTimeout(resolve, 1100)),
+        ]);
+
+        clearPipelineTimers();
+        setPipelineStage(PIPELINE_STAGES.length);
+
+        const newBrief = result.brief;
+        setBriefs((prev) => {
+          const filtered = prev.filter((item) => item.id !== newBrief.id);
+          return [newBrief, ...filtered].slice(0, MAX_SAVED_BRIEFS);
+        });
+        setActiveBriefId(newBrief.id);
+        setIsAnalyzing(false);
+
+        const conflictCount = (result.contradictions || []).length;
+        if (conflictCount > 0) {
+          toast.warning(
+            `Ingested ${result.files?.length || 1} file(s). ${conflictCount} contradiction(s) flagged for review!`
+          );
+          refreshNotifications();
+        } else {
+          toast.success('Multi-modal documents analyzed & saved to PostgreSQL.');
+        }
+        return { ok: true, brief: newBrief, result };
+      } catch (err) {
+        clearPipelineTimers();
+        if (handlePossibleAuthError(err)) {
+          setIsAnalyzing(false);
+          return { ok: false, error: err.message };
+        }
+        const message = err?.message || 'Unable to ingest uploaded documents.';
+        setPipelineError(message);
+        toast.error(message);
+        return { ok: false, error: message };
+      }
+    },
+    [handlePossibleAuthError, refreshNotifications]
+  );
+
+  const replaceBriefInState = useCallback((updatedBrief) => {
+    if (!updatedBrief?.id) return;
+    setBriefs((prev) =>
+      prev.map((item) => (item.id === updatedBrief.id ? updatedBrief : item))
+    );
+  }, []);
+
+  const exportActiveSowPdf = useCallback(
+    (targetBrief = activeBrief, meta = {}) => {
+      if (!targetBrief) {
+        toast.warning('Select a brief before exporting a Statement of Work PDF.');
+        return;
+      }
+      try {
+        const filename = exportSowPdf(targetBrief, meta);
+        toast.success(`Exported Statement of Work: ${filename}`);
+      } catch (err) {
+        toast.error(err?.message || 'SOW PDF export failed.');
+      }
+    },
+    [activeBrief]
+  );
+
   const retryLastAnalysis = useCallback(() => {
     if (lastPayload) {
+      if (Array.isArray(lastPayload.files) && lastPayload.files.length > 0) {
+        return runDocumentIngestion(lastPayload);
+      }
       return runAnalysis(lastPayload);
     }
     return Promise.resolve({ ok: false });
-  }, [lastPayload, runAnalysis]);
+  }, [lastPayload, runAnalysis, runDocumentIngestion]);
 
   const cancelPipeline = useCallback(() => {
     clearPipelineTimers();
@@ -505,12 +592,12 @@ export function WorkspaceProvider({ children }) {
     () => ({
       darkMode,
       toggleDarkMode,
-      user,
-      setUser,
-      authLoading,
-      login,
-      register,
-      logout,
+      adminUser,
+      setAdminUser,
+      adminAuthLoading,
+      workspaceLoading,
+      loginAdminSession,
+      logoutAdminSession,
       briefs,
       activeBrief,
       activeBriefId,
@@ -542,16 +629,23 @@ export function WorkspaceProvider({ children }) {
       toggleSidebarCollapsed,
       saveState,
       exportActivePdf,
+      exportActiveSowPdf,
       printCurrentView,
+      runDocumentIngestion,
+      replaceBriefInState,
+      notifications,
+      unreadNotifications,
+      refreshNotifications,
+      markNotificationsRead,
     }),
     [
       darkMode,
       toggleDarkMode,
-      user,
-      authLoading,
-      login,
-      register,
-      logout,
+      adminUser,
+      adminAuthLoading,
+      workspaceLoading,
+      loginAdminSession,
+      logoutAdminSession,
       briefs,
       activeBrief,
       activeBriefId,
@@ -570,6 +664,8 @@ export function WorkspaceProvider({ children }) {
       pipelineChannel,
       pipelineError,
       runAnalysis,
+      runDocumentIngestion,
+      replaceBriefInState,
       retryLastAnalysis,
       cancelPipeline,
       historyOpen,
@@ -579,7 +675,12 @@ export function WorkspaceProvider({ children }) {
       toggleSidebarCollapsed,
       saveState,
       exportActivePdf,
+      exportActiveSowPdf,
       printCurrentView,
+      notifications,
+      unreadNotifications,
+      refreshNotifications,
+      markNotificationsRead,
     ]
   );
 

@@ -8,10 +8,13 @@ from fastapi.responses import JSONResponse
 from .analyzer import resolve_question_analysis, run_rule_based_analysis
 from .config import get_settings
 from .gemini import run_gemini_analysis
+from .ingestion import run_document_ingestion
 from .schemas import (
     AiUsageMeta,
     AnalyzeRequest,
     Brief,
+    IngestRequest,
+    IngestResponse,
     PipelineStep,
     ResolveQuestionRequest,
     ResolveQuestionResponse,
@@ -139,3 +142,22 @@ async def resolve_question(payload: ResolveQuestionRequest) -> ResolveQuestionRe
         answer=payload.answer,
         requested_status=payload.status,
     )
+
+
+@app.post(
+    "/internal/ingest",
+    response_model=IngestResponse,
+    dependencies=[Depends(verify_internal_api_key)],
+)
+async def ingest_documents(payload: IngestRequest) -> IngestResponse:
+    settings = get_settings()
+    try:
+        return await run_document_ingestion(
+            settings=settings,
+            raw_text=payload.rawText,
+            channel=payload.channel,
+            project_hint=payload.projectHint,
+            files=payload.files,
+        )
+    except ValueError as val_err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))

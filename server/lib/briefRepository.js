@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { newBriefId } from './crypto.js';
+import { recordVersionWithClient } from './versionRepository.js';
 
 let cachedSeeds = null;
 
@@ -319,17 +320,33 @@ async function insertFullBriefWithClient(client, userId, brief) {
 
 export function createBriefRepository(db, config) {
   return {
-    async createBrief(userId, brief) {
-      return db.withTransaction((client) =>
-        insertFullBriefWithClient(client, userId, brief)
-      );
+    async createBrief(userId, brief, meta = {}) {
+      return db.withTransaction(async (client) => {
+        const created = await insertFullBriefWithClient(client, userId, brief);
+        await recordVersionWithClient(client, {
+          brief: created,
+          actorUserId: userId,
+          actorName: meta.actorName || 'Workspace User',
+          changeSource: meta.changeSource || 'initial_analysis',
+          changeReason: meta.changeReason || 'Initial brief analysis created',
+        });
+        return created;
+      });
     },
 
     async seedStarterBriefs(client, userId) {
       const seeds = await loadStarterSeeds(config.rootDir);
       const inserted = [];
       for (const seed of seeds) {
-        inserted.push(await insertFullBriefWithClient(client, userId, seed));
+        const created = await insertFullBriefWithClient(client, userId, seed);
+        await recordVersionWithClient(client, {
+          brief: created,
+          actorUserId: userId,
+          actorName: 'ORBIT Seed',
+          changeSource: 'initial_analysis',
+          changeReason: 'Starter example brief seeded',
+        });
+        inserted.push(created);
       }
       return inserted;
     },
@@ -363,7 +380,7 @@ export function createBriefRepository(db, config) {
       return mapBriefRows(rows, children)[0] || null;
     },
 
-    async updateBriefForUser(userId, briefId, patch) {
+    async updateBriefForUser(userId, briefId, patch, meta = {}) {
       return db.withTransaction(async (client) => {
         const { rows } = await client.query(
           `SELECT id, title, channel, engine_mode, clarity_score, raw_text, summary, created_at, updated_at
@@ -416,7 +433,19 @@ export function createBriefRepository(db, config) {
         );
 
         const children = await fetchChildren(client, [briefId]);
-        return mapBriefRows(updated.rows, children)[0];
+        const mapped = mapBriefRows(updated.rows, children)[0];
+        if (mapped) {
+          await recordVersionWithClient(client, {
+            brief: mapped,
+            actorUserId: userId,
+            actorName: meta.actorName || 'Workspace User',
+            changeSource: meta.changeSource || 'brief_edit',
+            changeReason:
+              meta.changeReason ||
+              `Updated ${Object.keys(patch).join(', ') || 'brief'}`,
+          });
+        }
+        return mapped;
       });
     },
 
@@ -428,7 +457,7 @@ export function createBriefRepository(db, config) {
       return res.rowCount > 0;
     },
 
-    async importBriefsForUser(userId, briefs) {
+    async importBriefsForUser(userId, briefs, meta = {}) {
       return db.withTransaction(async (client) => {
         const existingRes = await client.query(
           'SELECT id, title, raw_text FROM briefs WHERE user_id = $1',
@@ -453,6 +482,13 @@ export function createBriefRepository(db, config) {
             continue;
           }
           const created = await insertFullBriefWithClient(client, userId, item);
+          await recordVersionWithClient(client, {
+            brief: created,
+            actorUserId: userId,
+            actorName: meta.actorName || 'Local Import',
+            changeSource: 'import',
+            changeReason: 'Imported from local browser storage',
+          });
           existingSignatures.add(sig);
           existingIds.add(created.id);
           importedBriefs.push(created);

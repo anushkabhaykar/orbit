@@ -497,32 +497,37 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     password: 'AdminPassword!123',
   });
 
-  const { app } = createApp(env);
+  const { app, db } = createApp(env);
+  // Seed a regular non-admin user row to verify non-admin accounts are denied admin login & manageable in Admin Portal
+  const stdPassHash = await hashPassword('UserPassword!123');
+  const seededStd = await db.query(
+    'INSERT INTO users (name, email, password_hash) VALUES ($1, $2, $3)',
+    ['Standard User', 'user@orbit.test', stdPassHash]
+  );
+  const stdUser = seededStd.rows[0];
+
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   try {
-    // 1. Public registration cannot create admin (role=admin ignored, forced to user)
-    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    // 1. Public /api/auth/register & /api/auth/login are removed
+    assert.equal((await fetch(`${baseUrl}/api/auth/register`, { method: 'POST' })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/auth/login`, { method: 'POST' })).status, 404);
+
+    // 2. Non-admin account is denied dedicated admin login with 403 and receives NO cookie
+    const nonAdminLogin = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Standard User',
-        email: 'user@orbit.test',
-        password: 'UserPassword!123',
-        role: 'admin',
-      }),
+      body: JSON.stringify({ email: 'user@orbit.test', password: 'UserPassword!123' }),
     });
-    assert.equal(regRes.status, 201);
-    const userCookie = getCookie(regRes);
-    const { user: stdUser } = await regRes.json();
-    assert.equal(stdUser.role, 'user');
-    assert.equal(stdUser.isActive, true);
+    assert.equal(nonAdminLogin.status, 403);
+    assert.equal(nonAdminLogin.headers.get('set-cookie'), null);
 
-    // 2. Normal user is denied ALL admin endpoints with 403
+    // 3. Unauthorized visitors are denied ALL admin endpoints with 401
     for (const ep of [
+      '/api/admin/auth/me',
       '/api/admin/overview',
       '/api/admin/users',
       '/api/admin/briefs',
@@ -531,14 +536,14 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
       '/api/admin/system-health',
       '/api/admin/settings',
     ]) {
-      const denied = await fetch(`${baseUrl}${ep}`, { headers: { Cookie: userCookie } });
-      assert.equal(denied.status, 403, `Expected 403 on ${ep} for normal user`);
+      const denied = await fetch(`${baseUrl}${ep}`);
+      assert.equal(denied.status, 401, `Expected 401 on ${ep} without admin session`);
     }
 
-    // 3. Standard user creates a brief & tests AI usage + activity logging + localStorage import
+    // 4. Open workspace works without login: creates brief & tests AI logging + localStorage import
     const analyzeRes = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rawText: 'Build an agency site with Stripe payments.', channel: 'Slack' }),
     });
     assert.equal(analyzeRes.status, 201);
@@ -550,7 +555,7 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     env.pythonClient.setFailNext(true);
     const failRes = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rawText: 'Build another mobile app.', channel: 'WhatsApp' }),
     });
     assert.equal(failRes.status, 504);
@@ -561,7 +566,7 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     const seedBrief = getInitialMockAnalyses()[0];
     const imp1 = await fetch(`${baseUrl}/api/briefs/import`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ briefs: [seedBrief] }),
     });
     assert.equal(imp1.status, 200);
@@ -569,30 +574,30 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
 
     const imp2 = await fetch(`${baseUrl}/api/briefs/import`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ briefs: [seedBrief] }),
     });
     assert.equal((await imp2.json()).skippedCount, 1);
 
-    // 4. Admin login succeeds
-    const admLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    // 5. Dedicated Admin Login succeeds and sets orbit_admin_session
+    const admLoginRes = await fetch(`${baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'admin@orbit.test', password: 'AdminPassword!123' }),
     });
     assert.equal(admLoginRes.status, 200);
     const adminCookie = getCookie(admLoginRes);
-    assert.equal((await admLoginRes.json()).user.role, 'admin');
+    assert.equal((await admLoginRes.json()).admin.role, 'admin');
 
-    // 5. Dashboard overview stats reflect real data
+    // 6. Dashboard overview stats reflect real data (admin + seeded stdUser + open workspace@orbit.local)
     const ov = await (await fetch(`${baseUrl}/api/admin/overview`, { headers: { Cookie: adminCookie } })).json();
-    assert.equal(ov.stats.totalUsers, 2);
+    assert.equal(ov.stats.totalUsers, 3);
     assert.equal(ov.stats.totalBriefs, 2);
     assert.equal(ov.stats.totalAiRequests, 2);
     assert.equal(ov.stats.successfulAiRequests, 1);
     assert.equal(ov.stats.failedAiRequests, 1);
 
-    // 6. Last active admin protection (cannot demote or suspend self when only 1 active admin)
+    // 7. Last active admin protection (cannot demote or suspend self when only 1 active admin)
     const demoteSelf = await fetch(`${baseUrl}/api/admin/users/${admin.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -600,24 +605,14 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     });
     assert.equal(demoteSelf.status, 409);
 
-    // 7. Suspend normal user -> revokes active session immediately
+    // 8. Suspend user & verify reactivation
     const suspendRes = await fetch(`${baseUrl}/api/admin/users/${stdUser.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ isActive: false }),
     });
     assert.equal(suspendRes.status, 200);
-    assert.equal((await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: userCookie } })).status, 401);
 
-    // Suspended user cannot log back in
-    const blockedLogin = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'user@orbit.test', password: 'UserPassword!123' }),
-    });
-    assert.equal(blockedLogin.status, 403);
-
-    // Reactivate user
     const reactivateRes = await fetch(`${baseUrl}/api/admin/users/${stdUser.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -625,14 +620,14 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     });
     assert.equal(reactivateRes.status, 200);
 
-    // 8. Admin brief inspection & deletion
+    // 9. Admin brief inspection & deletion
     const allBriefs = await (await fetch(`${baseUrl}/api/admin/briefs`, { headers: { Cookie: adminCookie } })).json();
     assert.equal(allBriefs.items.length, 2);
 
     const briefDetail = await (
       await fetch(`${baseUrl}/api/admin/briefs/${createdBrief.id}`, { headers: { Cookie: adminCookie } })
     ).json();
-    assert.equal(briefDetail.brief.owner.email, 'user@orbit.test');
+    assert.equal(briefDetail.brief.owner.email, 'workspace@orbit.local');
 
     const delBrief = await fetch(`${baseUrl}/api/admin/briefs/${createdBrief.id}`, {
       method: 'DELETE',
@@ -640,7 +635,7 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     });
     assert.equal(delBrief.status, 200);
 
-    // 9. Admin activity logs & settings & system health
+    // 10. Admin activity logs, settings & system health
     const logs = await (
       await fetch(`${baseUrl}/api/admin/activity-logs`, { headers: { Cookie: adminCookie } })
     ).json();
@@ -659,20 +654,23 @@ test('Admin Portal RBAC, user/brief management, AI & activity logging, local imp
     });
     assert.equal(updSet.status, 200);
 
-    // Disabled registration rejects new signups
-    const blockedReg = await fetch(`${baseUrl}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Late', email: 'late@orbit.test', password: 'Password!123' }),
-    });
-    assert.equal(blockedReg.status, 403);
-
-    // Delete user cleanly
+    // Delete non-admin user cleanly
     const delUser = await fetch(`${baseUrl}/api/admin/users/${stdUser.id}`, {
       method: 'DELETE',
       headers: { Cookie: adminCookie },
     });
     assert.equal(delUser.status, 200);
+
+    // 11. Admin logout revokes admin access cleanly
+    const admLogout = await fetch(`${baseUrl}/api/admin/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(admLogout.status, 200);
+    assert.equal(
+      (await fetch(`${baseUrl}/api/admin/overview`, { headers: { Cookie: adminCookie } })).status,
+      401
+    );
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -701,7 +699,11 @@ test('Database migration runner executes 001_init.sql and 002_admin_portal.sql i
   };
 
   const first = await runMigrations(mockDb);
-  assert.deepEqual(first, ['001_init.sql', '002_admin_portal.sql']);
+  assert.deepEqual(first, [
+    '001_init.sql',
+    '002_admin_portal.sql',
+    '003_production_features.sql',
+  ]);
 
   const second = await runMigrations(mockDb);
   assert.deepEqual(second, []);

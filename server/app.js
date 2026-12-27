@@ -2,21 +2,27 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createAdminRepository } from './lib/adminRepository.js';
 import { createBriefRepository } from './lib/briefRepository.js';
+import { createClientPortalRepository } from './lib/clientPortalRepository.js';
 import { createDatabase } from './lib/db.js';
+import { createDocumentRepository } from './lib/documentRepository.js';
 import { createPythonClient } from './lib/pythonClient.js';
+import { createVersionRepository } from './lib/versionRepository.js';
+import { createWorkspaceOwnerResolver } from './lib/workspaceOwner.js';
 import {
   createCorsMiddleware,
   createCsrfOriginGuard,
   createHelmetMiddleware,
   createRateLimiters,
   createRequireAdmin,
-  createRequireAuth,
+  createRequireAdminAuth,
+  createResolveWorkspaceActor,
   errorHandler,
   notFoundHandler,
 } from './middleware/security.js';
 import { createAdminRouter } from './routes/admin.js';
-import { createAuthRouter } from './routes/auth.js';
+import { createAdminAuthRouter } from './routes/adminAuth.js';
 import { createBriefsRouter } from './routes/briefs.js';
+import { createClientPortalRouter } from './routes/clientPortal.js';
 import { createHealthRouter } from './routes/health.js';
 
 export function createApp({
@@ -25,6 +31,10 @@ export function createApp({
   pythonClient = createPythonClient(config),
   briefRepo = createBriefRepository(db, config),
   adminRepo = createAdminRepository(db),
+  versionRepo = createVersionRepository(db),
+  docRepo = createDocumentRepository(db, versionRepo),
+  portalRepo = createClientPortalRepository(db, versionRepo),
+  workspaceOwnerResolver = createWorkspaceOwnerResolver(db, briefRepo),
 } = {}) {
   const app = express();
 
@@ -38,24 +48,35 @@ export function createApp({
   app.use(createCsrfOriginGuard(config));
   app.use(cookieParser());
 
-  // Larger JSON body limit strictly scoped to /api/analyze (optional screenshot OCR)
+  // Larger JSON body limits strictly scoped to /api/analyze and /api/ingest
   app.use('/api/analyze', express.json({ limit: '8mb' }));
+  app.use('/api/ingest', express.json({ limit: '25mb' }));
   app.use(express.json({ limit: '2mb' }));
 
   const limiters = createRateLimiters();
-  const requireAuth = createRequireAuth(db, config);
+  const requireAdminAuth = createRequireAdminAuth(db, config);
   const requireAdmin = createRequireAdmin();
+  const resolveWorkspaceActor = createResolveWorkspaceActor(workspaceOwnerResolver);
 
   app.use('/api', limiters.apiLimiter);
   app.use('/api/health', createHealthRouter({ db, pythonClient, adminRepo }));
   app.use(
-    '/api/auth',
-    createAuthRouter({
+    '/api/client-reply',
+    createClientPortalRouter({
+      briefRepo,
+      portalRepo,
+      pythonClient,
+      publicPortalLimiter: limiters.publicPortalLimiter,
+    })
+  );
+  app.use(
+    '/api/admin/auth',
+    createAdminAuthRouter({
       db,
       config,
-      briefRepo,
       adminRepo,
-      requireAuth,
+      requireAdminAuth,
+      requireAdmin,
       authLimiter: limiters.authLimiter,
     })
   );
@@ -67,7 +88,7 @@ export function createApp({
       pythonClient,
       briefRepo,
       adminRepo,
-      requireAuth,
+      requireAdminAuth,
       requireAdmin,
     })
   );
@@ -77,8 +98,11 @@ export function createApp({
       db,
       briefRepo,
       adminRepo,
+      versionRepo,
+      docRepo,
+      portalRepo,
       pythonClient,
-      requireAuth,
+      resolveWorkspaceActor,
       analyzeLimiter: limiters.analyzeLimiter,
     })
   );
@@ -86,5 +110,15 @@ export function createApp({
   app.use('/api', notFoundHandler);
   app.use(errorHandler);
 
-  return { app, db, pythonClient, briefRepo, adminRepo };
+  return {
+    app,
+    db,
+    pythonClient,
+    briefRepo,
+    adminRepo,
+    versionRepo,
+    docRepo,
+    portalRepo,
+    workspaceOwnerResolver,
+  };
 }

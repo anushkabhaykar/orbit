@@ -10,7 +10,7 @@ import ValidationBanner from '../../components/ui/ValidationBanner.jsx';
 import styles from './AdminPages.module.css';
 
 export default function AdminSettingsPage() {
-  const { setUser } = useWorkspace();
+  const { setAdminUser } = useWorkspace();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -64,7 +64,7 @@ export default function AdminSettingsPage() {
         maxBriefsPerUser: Number(maxBriefsPerUser),
         sessionTtlDays: Number(sessionTtlDays),
       });
-      if (res.user) setUser(res.user);
+      if (res.user) setAdminUser(res.user);
       toast.success('Admin settings saved.');
       await load();
     } catch (err) {

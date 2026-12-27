@@ -32,7 +32,7 @@ const NAV_ITEMS = [
 ];
 
 export default function AdminLayout() {
-  const { user, darkMode, toggleDarkMode, logout } = useWorkspace();
+  const { adminUser, darkMode, toggleDarkMode, logoutAdminSession } = useWorkspace();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -101,10 +101,10 @@ export default function AdminLayout() {
         <div className={styles.sidebarFooter}>
           <div className={styles.userCard}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <span className={styles.userName}>{user?.name || 'Administrator'}</span>
+              <span className={styles.userName}>{adminUser?.name || 'Administrator'}</span>
               <Badge tone="orbit" mono>ADMIN</Badge>
             </div>
-            <div className={styles.userEmail}>{user?.email}</div>
+            <div className={styles.userEmail}>{adminUser?.email}</div>
           </div>
 
           <Button
@@ -120,8 +120,8 @@ export default function AdminLayout() {
             size="sm"
             icon={LogOut}
             onClick={async () => {
-              await logout();
-              navigate('/login');
+              await logoutAdminSession();
+              navigate('/admin');
             }}
           >
             Sign Out

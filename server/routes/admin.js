@@ -12,13 +12,13 @@ export function createAdminRouter({
   pythonClient,
   briefRepo,
   adminRepo,
-  requireAuth,
+  requireAdminAuth,
   requireAdmin,
 }) {
   const router = Router();
 
-  // Strictly protect every admin endpoint at the backend layer
-  router.use(requireAuth, requireAdmin);
+  // Strictly protect every admin endpoint with dedicated admin session authentication
+  router.use(requireAdminAuth, requireAdmin);
 
   router.get('/overview', async (_req, res, next) => {
     try {

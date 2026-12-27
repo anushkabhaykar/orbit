@@ -45,6 +45,8 @@ export function loadConfig() {
     internalApiKey: process.env.INTERNAL_API_KEY?.trim() || '',
     corsOrigins: parseOrigins(process.env.CORS_ORIGINS, isProduction),
     sessionCookieName: process.env.SESSION_COOKIE_NAME?.trim() || 'orbit_session',
+    adminSessionCookieName:
+      process.env.ADMIN_SESSION_COOKIE_NAME?.trim() || 'orbit_admin_session',
     sessionTtlMs:
       Math.max(1, Number.parseInt(process.env.SESSION_TTL_DAYS || '7', 10)) *
       24 *

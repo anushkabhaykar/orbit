@@ -94,34 +94,26 @@ export async function fetchApiHealth() {
   }
 }
 
-export async function fetchCurrentUser() {
+export async function fetchAdminMe() {
   try {
-    const data = await apiRequest('/api/auth/me', { method: 'GET' });
-    return data?.user || null;
+    const data = await apiRequest('/api/admin/auth/me', { method: 'GET' });
+    return data?.admin || null;
   } catch (err) {
     if (err?.status === 401 || err?.status === 403) return null;
     throw err;
   }
 }
 
-export async function registerUser({ name, email, password }) {
-  const data = await apiRequest('/api/auth/register', {
-    method: 'POST',
-    body: { name, email, password },
-  });
-  return data.user;
-}
-
-export async function loginUser({ email, password }) {
-  const data = await apiRequest('/api/auth/login', {
+export async function loginAdmin({ email, password }) {
+  const data = await apiRequest('/api/admin/auth/login', {
     method: 'POST',
     body: { email, password },
   });
-  return data.user;
+  return data.admin;
 }
 
-export async function logoutUser() {
-  await apiRequest('/api/auth/logout', { method: 'POST' });
+export async function logoutAdmin() {
+  await apiRequest('/api/admin/auth/logout', { method: 'POST' });
 }
 
 export async function fetchBriefsApi(limit = 30) {
@@ -176,6 +168,104 @@ export async function resolveQuestionApi(briefId, questionId, resolution) {
 export async function deleteBriefApi(id) {
   return apiRequest(`/api/briefs/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+/* ==================== VERSIONS, DIFF & SOW APPROVAL ==================== */
+
+export async function fetchBriefVersionsApi(briefId) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/versions`, {
+    method: 'GET',
+  });
+}
+
+export async function compareBriefVersionsApi(briefId, base, target) {
+  const qs = buildQuery({ base, target });
+  return apiRequest(
+    `/api/briefs/${encodeURIComponent(briefId)}/versions/compare${qs}`,
+    { method: 'GET' }
+  );
+}
+
+export async function approveBriefApi(briefId, payload) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/approve`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/* ==================== MULTI-MODAL DOCUMENTS & CONTRADICTIONS ==================== */
+
+export async function ingestDocumentsApi(payload) {
+  return apiRequest('/api/ingest', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function fetchBriefSourcesApi(briefId) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/sources`, {
+    method: 'GET',
+  });
+}
+
+export async function resolveContradictionApi(briefId, contradictionId, payload) {
+  return apiRequest(
+    `/api/briefs/${encodeURIComponent(briefId)}/contradictions/${encodeURIComponent(
+      contradictionId
+    )}`,
+    {
+      method: 'PATCH',
+      body: payload,
+    }
+  );
+}
+
+/* ==================== CLIENT REPLY PORTAL & NOTIFICATIONS ==================== */
+
+export async function fetchClientLinksApi(briefId) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/client-links`, {
+    method: 'GET',
+  });
+}
+
+export async function createClientLinkApi(briefId, payload) {
+  return apiRequest(`/api/briefs/${encodeURIComponent(briefId)}/client-links`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function revokeClientLinkApi(briefId, tokenId) {
+  return apiRequest(
+    `/api/briefs/${encodeURIComponent(briefId)}/client-links/${encodeURIComponent(
+      tokenId
+    )}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function fetchNotificationsApi(limit = 30) {
+  return apiRequest(`/api/notifications${buildQuery({ limit })}`, { method: 'GET' });
+}
+
+export async function markNotificationsReadApi(id = null) {
+  return apiRequest('/api/notifications/read', {
+    method: 'POST',
+    body: id ? { id } : {},
+  });
+}
+
+export async function fetchPublicClientPortal(token) {
+  return apiRequest(`/api/client-reply/${encodeURIComponent(token)}`, {
+    method: 'GET',
+  });
+}
+
+export async function submitPublicClientAnswer(token, { questionId, answer }) {
+  return apiRequest(`/api/client-reply/${encodeURIComponent(token)}/answers`, {
+    method: 'POST',
+    body: { questionId, answer },
   });
 }
 

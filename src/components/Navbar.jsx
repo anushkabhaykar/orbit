@@ -2,7 +2,6 @@ import React from 'react';
 import {
   FileDown,
   History,
-  LogOut,
   Menu,
   Moon,
   Plus,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import Button from './ui/Button.jsx';
 import Badge from './ui/Badge.jsx';
+import NotificationBell from './NotificationBell.jsx';
 import { formatClarityBand } from '../utils/formatters.js';
 import styles from './Navbar.module.css';
 
@@ -42,7 +42,6 @@ export function OrbitLogo({ className = '' }) {
 
 export default function Navbar({
   health,
-  user,
   activeBrief,
   savedCount = 0,
   darkMode = false,
@@ -53,12 +52,14 @@ export default function Navbar({
   onNewRequest,
   onExportPdf,
   onPrint,
-  onLogout,
   onToggleMobileMenu,
   showSidebarToggle = false,
   showNewButton = true,
+  notifications = [],
+  unreadNotifications = 0,
+  onMarkNotificationsRead,
+  onSelectNotificationBrief,
 }) {
-  const isGemini = health?.mode === 'gemini';
   const clarityBand = activeBrief ? formatClarityBand(activeBrief.clarityScore) : null;
 
   return (
@@ -108,21 +109,6 @@ export default function Navbar({
         </div>
 
         <div className={styles.right}>
-          <button
-            type="button"
-            onClick={onOpenEngineInfo}
-            className={styles.enginePill}
-            title="View analysis engine status and storage mode"
-          >
-            <span
-              className={`${styles.statusDot} ${isGemini ? 'animate-pulse-soft' : ''}`}
-              style={{
-                background: isGemini ? 'var(--confirmed-accent)' : 'var(--orbit-500)',
-              }}
-            />
-            <span>{isGemini ? 'GEMINI LIVE' : 'RULE ENGINE'}</span>
-          </button>
-
           {activeBrief && (
             <>
               <Button
@@ -156,6 +142,13 @@ export default function Navbar({
             <span className={styles.countBadge}>{savedCount}</span>
           </Button>
 
+          <NotificationBell
+            notifications={notifications}
+            unreadCount={unreadNotifications}
+            onMarkAllRead={onMarkNotificationsRead}
+            onSelectBrief={onSelectNotificationBrief}
+          />
+
           <Button
             variant="secondary"
             size="icon"
@@ -165,13 +158,14 @@ export default function Navbar({
             title={darkMode ? 'Light mode' : 'Dark mode'}
           />
 
-          {user?.role === 'admin' && onOpenAdmin && (
+          {onOpenAdmin && (
             <Button
               variant="secondary"
               size="sm"
               icon={Shield}
               onClick={onOpenAdmin}
               title="Open ORBIT Admin Portal"
+              aria-label="Admin Portal"
             >
               <span className={styles.labelDesktop}>Admin</span>
             </Button>
@@ -185,19 +179,6 @@ export default function Navbar({
               onClick={onNewRequest}
             >
               <span className={styles.labelDesktop}>New Request</span>
-            </Button>
-          )}
-
-          {user && (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={LogOut}
-              onClick={onLogout}
-              title={`Signed in as ${user.email}`}
-              aria-label={`Sign out (${user.email})`}
-            >
-              <span className={styles.labelDesktop}>Sign Out</span>
             </Button>
           )}
         </div>

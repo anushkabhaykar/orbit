@@ -140,3 +140,75 @@ class ResolveQuestionResponse(StrictModel):
     updatedBrief: Brief
     scoreDelta: int
     matchedDimension: Optional[str] = None
+
+
+class IngestFileInput(StrictModel):
+    filename: str = Field(min_length=1, max_length=260)
+    mimeType: str = Field(default="", max_length=120)
+    size: int = Field(default=0, ge=0)
+    contentBase64: str = Field(min_length=1)
+
+
+class IngestRequest(StrictModel):
+    rawText: str = Field(default="", max_length=15000)
+    channel: str = Field(default="Email", max_length=40)
+    projectHint: str = Field(default="", max_length=160)
+    files: list[IngestFileInput] = Field(default_factory=list, max_length=10)
+
+    @field_validator("channel")
+    @classmethod
+    def validate_channel(cls, v: str) -> str:
+        cleaned = v.strip() or "Email"
+        if cleaned not in ALLOWED_CHANNELS:
+            return "Notes"
+        return cleaned
+
+
+class IngestedFileResult(StrictModel):
+    tempId: str
+    filename: str
+    sourceType: Literal["pdf", "docx", "eml", "image", "text"]
+    mimeType: str = ""
+    fileSize: int = 0
+    pageCount: Optional[int] = None
+    extractionStatus: Literal["extracted", "partial", "ocr_required", "failed"]
+    extractionError: str = ""
+    extractedText: str = ""
+    metadata: dict = Field(default_factory=dict)
+
+
+class SourceEvidenceItem(StrictModel):
+    id: str
+    sourceTempId: str
+    dimensionName: str = ""
+    requirementText: str
+    sourceQuote: str
+    filename: str
+    sourceType: Literal["pdf", "docx", "eml", "image", "text"]
+    pageNumber: Optional[int] = None
+    screenshotId: Optional[str] = None
+    lineReference: Optional[str] = None
+    boundingBox: Optional[dict] = None
+    confidence: int = Field(default=80, ge=0, le=100)
+    duplicateOfId: Optional[str] = None
+    duplicateGroup: Optional[str] = None
+    similarityType: Literal["unique", "exact_duplicate", "near_duplicate"] = "unique"
+
+
+class ContradictionItem(StrictModel):
+    id: str
+    dimensionName: str
+    conflictType: str = "general"
+    statementA: str
+    sourceA: dict = Field(default_factory=dict)
+    statementB: str
+    sourceB: dict = Field(default_factory=dict)
+    explanation: str
+    resolutionStatus: str = "unresolved"
+
+
+class IngestResponse(StrictModel):
+    brief: Brief
+    files: list[IngestedFileResult] = Field(default_factory=list)
+    evidenceItems: list[SourceEvidenceItem] = Field(default_factory=list)
+    contradictions: list[ContradictionItem] = Field(default_factory=list)

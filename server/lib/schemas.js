@@ -211,3 +211,86 @@ export const ImportBriefsRequestSchema = z.object({
     .min(1, 'Select at least one local brief to import.')
     .max(30, 'Cannot import more than 30 briefs at once.'),
 });
+
+export const BriefApprovalSchema = z.object({
+  approverName: z
+    .string()
+    .trim()
+    .min(2, 'Approver name must be at least 2 characters.')
+    .max(120),
+  approverRole: z.string().trim().min(1).max(80).optional().default('Project Manager'),
+  clientName: z.string().trim().max(120).optional().default(''),
+  approvalNotes: z.string().trim().max(2000).optional().default(''),
+  exclusions: z.string().trim().max(3000).optional().default(''),
+  assumptions: z.string().trim().max(3000).optional().default(''),
+});
+
+export const IngestFileItemSchema = z.object({
+  filename: z.string().trim().min(1, 'Filename is required.').max(260),
+  mimeType: z.string().trim().max(120).optional().default(''),
+  size: z.number().int().min(0).max(12_000_000).optional().default(0),
+  contentBase64: z.string().min(1, 'File content cannot be empty.').max(16_500_000),
+});
+
+export const IngestDocumentsRequestSchema = z
+  .object({
+    rawText: z.string().max(15000).optional().default(''),
+    channel: z.enum(ALLOWED_CHANNELS).optional().default('Email'),
+    projectHint: z.string().trim().max(160).optional().default(''),
+    briefId: BriefIdSchema.optional(),
+    files: z.array(IngestFileItemSchema).max(10, 'Upload at most 10 files per batch.').optional().default([]),
+  })
+  .superRefine((obj, ctx) => {
+    const hasText = obj.rawText.trim().length >= 5;
+    if (!hasText && (!obj.files || obj.files.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['files'],
+        message: 'Upload at least one file or enter 5+ characters of client text.',
+      });
+    }
+  });
+
+export const ContradictionResolveSchema = z
+  .object({
+    resolutionStatus: z.enum([
+      'unresolved',
+      'accepted_first',
+      'accepted_second',
+      'custom_clarification',
+    ]),
+    customClarification: z.string().trim().max(1500).optional().default(''),
+    resolutionNote: z.string().trim().max(1000).optional().default(''),
+  })
+  .superRefine((obj, ctx) => {
+    if (
+      obj.resolutionStatus === 'custom_clarification' &&
+      obj.customClarification.trim().length < 2
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['customClarification'],
+        message: 'Enter a custom clarification value when choosing custom clarification.',
+      });
+    }
+  });
+
+export const ClientReplyLinkCreateSchema = z.object({
+  selectedQuestionIds: z
+    .array(QuestionIdSchema)
+    .min(1, 'Select at least one clarification question to share.')
+    .max(50),
+  clientLabel: z.string().trim().max(120).optional().default(''),
+  expiresInDays: z.number().int().min(1).max(30).optional().default(7),
+  trackOpens: z.boolean().optional().default(true),
+  regenerate: z.boolean().optional().default(false),
+});
+
+export const ClientReplyAnswerSchema = z.object({
+  questionId: QuestionIdSchema,
+  answer: z
+    .string()
+    .trim()
+    .min(2, 'Please provide a clear clarification reply (at least 2 characters).')
+    .max(2000),
+});
