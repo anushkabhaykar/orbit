@@ -1046,3 +1046,51 @@ test('Error normalizer, single-screenshot /api/jobs/analyze flow, and DB unavail
   assert.equal(capturedStatus, 503);
   assert.match(capturedBody.error, /Database service is currently unavailable/);
 });
+
+test('Production deployment config: Vercel API rewrite order, OCR requirements, and 0.0.0.0/$PORT binding', async () => {
+  const vercelCfg = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
+  assert.equal(vercelCfg.buildCommand, 'npm run build');
+  assert.equal(vercelCfg.outputDirectory, 'dist');
+  assert.ok(Array.isArray(vercelCfg.rewrites) && vercelCfg.rewrites.length >= 2);
+  const apiIdx = vercelCfg.rewrites.findIndex((r) => r.source === '/api/(.*)');
+  const spaIdx = vercelCfg.rewrites.findIndex((r) => r.source === '/(.*)');
+  assert.ok(apiIdx !== -1 && spaIdx !== -1 && apiIdx < spaIdx, 'API rewrite must appear before SPA fallback');
+  assert.equal(vercelCfg.rewrites[spaIdx].destination, '/index.html');
+
+  const reqLines = fs
+    .readFileSync(path.resolve('python_service/requirements.txt'), 'utf8')
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(/[<>=[\]]/)[0].toLowerCase())
+    .filter(Boolean);
+  for (const pkg of ['opencv-python-headless', 'numpy', 'pymupdf', 'pillow', 'rapidocr-onnxruntime', 'fastapi', 'uvicorn', 'pypdf', 'python-docx']) {
+    assert.ok(reqLines.includes(pkg), `Missing ${pkg} in python_service/requirements.txt`);
+  }
+  assert.equal(new Set(reqLines).size, reqLines.length, 'Duplicate entries in requirements.txt');
+
+  const { loadConfig } = await import('../server/config.js');
+  const origNodeEnv = process.env.NODE_ENV;
+  const origHost = process.env.HOST;
+  const origPort = process.env.PORT;
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.HOST;
+    process.env.PORT = '10000';
+    const prodCfg = loadConfig();
+    assert.equal(prodCfg.host, '0.0.0.0');
+    assert.equal(prodCfg.port, 10000);
+
+    process.env.NODE_ENV = 'development';
+    delete process.env.HOST;
+    delete process.env.PORT;
+    const devCfg = loadConfig();
+    assert.equal(devCfg.host, '127.0.0.1');
+    assert.equal(devCfg.port, 3001);
+  } finally {
+    if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = origNodeEnv;
+    if (origHost === undefined) delete process.env.HOST;
+    else process.env.HOST = origHost;
+    if (origPort === undefined) delete process.env.PORT;
+    else process.env.PORT = origPort;
+  }
+});

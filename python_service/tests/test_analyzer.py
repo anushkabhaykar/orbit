@@ -241,3 +241,24 @@ def test_mocked_gemini_valid_malformed_retry_timeout_and_hallucinated_quote(monk
     assert fb_res.json()["aiMeta"]["requestStatus"] == "fallback"
 
     monkeypatch.setenv("GEMINI_API_KEY", "")
+
+
+def test_python_config_binds_zero_addr_and_port_in_production(monkeypatch) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setenv("NODE_ENV", "production")
+    monkeypatch.delenv("PYTHON_SERVICE_HOST", raising=False)
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.delenv("PYTHON_SERVICE_PORT", raising=False)
+    monkeypatch.setenv("PORT", "10000")
+
+    prod_settings = get_settings()
+    assert prod_settings.host == "0.0.0.0"
+    assert prod_settings.port == 10000
+
+    monkeypatch.setenv("NODE_ENV", "development")
+    monkeypatch.setenv("PYTHON_SERVICE_PORT", "8001")
+    monkeypatch.setenv("PORT", "3001")
+    dev_settings = get_settings()
+    assert dev_settings.host == "127.0.0.1"
+    assert dev_settings.port == 8001

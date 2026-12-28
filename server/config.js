@@ -32,7 +32,7 @@ export function loadConfig() {
     nodeEnv,
     isProduction,
     port: Number.parseInt(process.env.PORT || '3001', 10),
-    host: process.env.HOST?.trim() || '127.0.0.1',
+    host: process.env.HOST?.trim() || (isProduction ? '0.0.0.0' : '127.0.0.1'),
     databaseUrl: process.env.DATABASE_URL?.trim() || '',
     databaseSsl: parseBoolean(process.env.DATABASE_SSL, false),
     databaseSslRejectUnauthorized: parseBoolean(

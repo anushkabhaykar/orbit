@@ -37,6 +37,11 @@ const CRITICAL_MODULES = [
   ['pytest', 'pytest'],
   ['pypdf', 'pypdf'],
   ['docx', 'python-docx'],
+  ['numpy', 'numpy'],
+  ['cv2', 'opencv-python-headless'],
+  ['pymupdf', 'pymupdf'],
+  ['PIL', 'Pillow'],
+  ['rapidocr_onnxruntime', 'rapidocr-onnxruntime'],
 ];
 
 export function resolveVenvPython(rootDir = ROOT_DIR) {
@@ -96,8 +101,20 @@ if (mode === 'verify') {
   process.exit(0);
 }
 
-const pyHost = process.env.PYTHON_SERVICE_HOST?.trim() || '127.0.0.1';
-const pyPort = String(process.env.PYTHON_SERVICE_PORT?.trim() || '8001');
+const isProd =
+  process.env.NODE_ENV?.trim() === 'production' ||
+  Boolean(process.env.RENDER) ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT);
+const defaultHost = isProd ? '0.0.0.0' : '127.0.0.1';
+const pyHost =
+  process.env.PYTHON_SERVICE_HOST?.trim() ||
+  process.env.HOST?.trim() ||
+  defaultHost;
+const pyPort = String(
+  process.env.PYTHON_SERVICE_PORT?.trim() ||
+    process.env.PORT?.trim() ||
+    '8001'
+);
 
 const args =
   mode === 'test'

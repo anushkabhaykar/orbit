@@ -265,3 +265,10 @@ async def ingest_documents(payload: IngestRequest) -> IngestResponse:
         )
     except ValueError as val_err:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    _settings = get_settings()
+    uvicorn.run("app.main:app", host=_settings.host, port=_settings.port)

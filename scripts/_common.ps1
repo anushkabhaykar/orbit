@@ -165,7 +165,12 @@ function Get-CriticalPythonModules {
         @{ Module = 'dotenv'; Package = 'python-dotenv' },
         @{ Module = 'pytest'; Package = 'pytest' },
         @{ Module = 'pypdf'; Package = 'pypdf' },
-        @{ Module = 'docx'; Package = 'python-docx' }
+        @{ Module = 'docx'; Package = 'python-docx' },
+        @{ Module = 'numpy'; Package = 'numpy' },
+        @{ Module = 'cv2'; Package = 'opencv-python-headless' },
+        @{ Module = 'pymupdf'; Package = 'pymupdf' },
+        @{ Module = 'PIL'; Package = 'Pillow' },
+        @{ Module = 'rapidocr_onnxruntime'; Package = 'rapidocr-onnxruntime' }
     )
 }
 
